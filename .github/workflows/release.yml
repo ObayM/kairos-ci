@@ -21,6 +21,7 @@ concurrency:
   cancel-in-progress: false
 env:
   CARGO_TERM_COLOR: never
+# Everything here ends up in signed binaries, so no caches (any run on main can write them) and every action by its commit.
 jobs:
   version:
     runs-on: ubuntu-latest
@@ -28,7 +29,7 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       dry: ${{ steps.v.outputs.dry }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - id: v
         shell: bash
         env:
@@ -52,15 +53,19 @@ jobs:
     needs: version
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@be52e43a62bf64eb2a436df752ae83cd2f34e88b # 1.100.1
         with:
           targets: x86_64-unknown-linux-musl,aarch64-unknown-linux-musl
-      - uses: Swatinem/rust-cache@v2
-      - uses: mlugg/setup-zig@v2
-        with:
-          version: 0.14.1
-      - uses: taiki-e/install-action@v2
+      - name: install zig
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP"
+          curl -fsSLO --retry 3 "https://ziglang.org/download/0.14.1/zig-x86_64-linux-0.14.1.tar.xz"
+          echo "24aeeec8af16c381934a6cd7d95c807a8cb2cf7df9fa40d359aa884195c4716c  zig-x86_64-linux-0.14.1.tar.xz" | sha256sum -c
+          tar -xJf zig-x86_64-linux-0.14.1.tar.xz
+          echo "$RUNNER_TEMP/zig-x86_64-linux-0.14.1" >> "$GITHUB_PATH"
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-zigbuild@0.24.1
       - name: build static musl binaries
@@ -76,7 +81,7 @@ jobs:
             file "dist/$target/kairosd" | tee /dev/stderr | grep -Eq 'statically linked|static-pie linked'
           done
           test "$(dist/linux-x86_64/kairosd --version)" = "kairosd ${{ needs.version.outputs.version }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dist-linux
           path: dist
@@ -88,9 +93,8 @@ jobs:
     env:
       RUSTFLAGS: -C target-feature=+crt-static
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.100.1
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@be52e43a62bf64eb2a436df752ae83cd2f34e88b # 1.100.1
       - name: build
         shell: bash
         run: |
@@ -99,7 +103,7 @@ jobs:
           mkdir -p dist/windows-x86_64
           cp target/x86_64-pc-windows-msvc/dist/kairos.exe target/x86_64-pc-windows-msvc/dist/kairosd.exe dist/windows-x86_64/
           test "$(dist/windows-x86_64/kairosd.exe --version | tr -d '\r')" = "kairosd ${{ needs.version.outputs.version }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dist-windows
           path: dist
@@ -112,11 +116,10 @@ jobs:
     env:
       MACOSX_DEPLOYMENT_TARGET: '12.0'
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@be52e43a62bf64eb2a436df752ae83cd2f34e88b # 1.100.1
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
       - name: build
         shell: bash
         run: |
@@ -138,7 +141,7 @@ jobs:
           set -eu
           for target in macos-aarch64 macos-x86_64; do sh packaging/macos-sign.sh "dist/$target"; done
           test "$(dist/macos-aarch64/kairosd --version)" = "kairosd ${{ needs.version.outputs.version }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dist-macos
           path: dist
@@ -158,10 +161,9 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
       DRY: ${{ needs.version.outputs.dry }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.100.1
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@be52e43a62bf64eb2a436df752ae83cd2f34e88b # 1.100.1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: dist-*
           path: dist
@@ -209,7 +211,7 @@ jobs:
           tar -czf "kairos-dist-$VERSION.tar.gz" -C dist .
           tar -tvzf "kairos-dist-$VERSION.tar.gz"
           sha256sum "kairos-dist-$VERSION.tar.gz"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: kairos-dist-${{ needs.version.outputs.version }}
           path: kairos-dist-${{ needs.version.outputs.version }}.tar.gz
