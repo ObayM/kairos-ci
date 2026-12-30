@@ -319,3 +319,41 @@ async fn grant_sets_roles_and_audits() {
     assert_eq!(app.count("SELECT count(*) FROM audit_log WHERE action = 'admin.view' AND actor_id = $1", ada_id).await, 1);
     app.finish().await;
 }
+
+#[tokio::test]
+async fn the_export_reads_a_long_history_in_pages_without_sorting_it() {
+    let app = TestApp::new().await;
+    let mut b = app.browser();
+    b.sign_in("Ada Lovelace", "ada@example.com").await;
+    b.pair("laptop").await;
+    b.pair("desktop").await;
+    b.pair("new one").await;
+    app.exec(
+        "INSERT INTO events (device_id, seq, ts, kind, body)
+         SELECT d.id, s, s, 'present', jsonb_build_object('n', s) FROM (SELECT id, row_number() OVER (ORDER BY id) AS nth FROM devices) d,
+             generate_series(0, CASE d.nth WHEN 1 THEN 4499 WHEN 2 THEN 1999 ELSE -1 END) s ORDER BY d.id, s;
+         ANALYZE events",
+    )
+    .await;
+
+    let export = b.get("/settings/export").await.json();
+    let seqs: Vec<(i64, i64)> = export["events"].as_array().unwrap().iter().map(|e| (e["device_id"].as_i64().unwrap(), e["seq"].as_i64().unwrap())).collect();
+    let device = |i: usize| export["devices"][i]["id"].as_i64().unwrap();
+    let want: Vec<(i64, i64)> = (0..4500).map(|s| (device(0), s)).chain((0..2000).map(|s| (device(1), s))).collect();
+    assert!(seqs == want, "every event once and in order, got {} of {}", seqs.len(), want.len());
+    assert_eq!(export["events"][4499]["event"]["n"], 4499);
+
+    // Sorting first means nothing is sent until the whole history has been read.
+    let c = app.st.pool.get().await.unwrap();
+    c.batch_execute("SET enable_seqscan = off").await.unwrap();
+    let plan: Vec<String> = c
+        .query(&format!("EXPLAIN {}", kairos_server::web::export::EVENTS), &[&device(0), &i64::MIN, &2000_i64])
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.get(0))
+        .collect();
+    assert!(!plan.iter().any(|l| l.contains("Sort")), "{plan:#?}");
+    drop(c);
+    app.finish().await;
+}
