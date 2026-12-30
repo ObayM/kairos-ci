@@ -15,7 +15,7 @@ use zbus::zvariant::Fd;
 
 use super::backend::{running, Reporter, Running};
 use super::dbus::{self, Notice, SignalSpec, Watch};
-use super::session::{self, SessionEnv};
+use super::session::SessionEnv;
 use crate::frames::{shrink, Image, Spot};
 use crate::platform::Foreground;
 
@@ -24,6 +24,7 @@ pub const NAME: &str = "gnome-shell";
 const SHELL: &str = "org.gnome.Shell";
 const PATH: &str = "/dev/obayy/Kairos";
 const INTERFACE: &str = "dev.obayy.Kairos.Focus1";
+const UNSUPPORTED_ERR: &str = "dev.obayy.Kairos.Error.Unsupported";
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(3);
 const POINTER_TIMEOUT: Duration = Duration::from_millis(500);
 const MAX_SIDE: u32 = 16384;
@@ -31,9 +32,11 @@ const MAX_PNG: u64 = 32 * 1024 * 1024;
 const GATE_DIR: &str = "kairos";
 const GATE_FILE: &str = "frames-capture";
 
+static ACTIVE: AtomicBool = AtomicBool::new(false);
 static NEEDS_RELOGIN: AtomicBool = AtomicBool::new(false);
 static FRAMES_ON: AtomicBool = AtomicBool::new(false);
 static GATE_TOKEN: OnceLock<String> = OnceLock::new();
+static RUNTIME_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
 static GATE_WRITTEN: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 fn gate_token() -> &'static str {
@@ -66,48 +69,74 @@ fn remove_gate(path: &Path) {
     let _ = fs::remove_file(path);
 }
 
-/// Whether the GNOME extension loaded in the current session predates frames capture, so logging out and back in once
-/// will load the refreshed files on disk.
-pub fn needs_relogin() -> bool {
-    NEEDS_RELOGIN.load(Ordering::Relaxed)
-}
-
-/// Writes or removes the private runtime gate file the extension checks before allowing frames capture.
-pub fn set_frames_enabled(on: bool) {
-    FRAMES_ON.store(on, Ordering::SeqCst);
+fn sync_gate(runtime_dir: Option<&Path>) {
     let mut written = GATE_WRITTEN.lock().unwrap_or_else(|e| e.into_inner());
-    if on {
-        let runtime_dir = session::discover().and_then(|e| e.runtime_dir()).or_else(dirs::runtime_dir);
-        if let Some(dir) = runtime_dir {
-            if let Ok(path) = write_gate(&dir, std::process::id(), gate_token()) {
-                *written = Some(path);
+    let enabled = FRAMES_ON.load(Ordering::SeqCst) && ACTIVE.load(Ordering::SeqCst);
+    if enabled {
+        let dir = runtime_dir
+            .map(Path::to_path_buf)
+            .or_else(|| RUNTIME_DIR.lock().unwrap_or_else(|e| e.into_inner()).clone())
+            .or_else(dirs::runtime_dir);
+        if let Some(dir) = dir {
+            let path = gate_path(&dir);
+            if written.as_ref() != Some(&path) || !path.is_file() {
+                if let Ok(p) = write_gate(&dir, std::process::id(), gate_token()) {
+                    *written = Some(p);
+                }
             }
         }
     } else {
         if let Some(path) = written.take() {
             remove_gate(&path);
         }
-        if let Some(dir) = session::discover().and_then(|e| e.runtime_dir()).or_else(dirs::runtime_dir) {
+        if let Some(dir) = runtime_dir
+            .map(Path::to_path_buf)
+            .or_else(|| RUNTIME_DIR.lock().unwrap_or_else(|e| e.into_inner()).clone())
+        {
             remove_gate(&gate_path(&dir));
         }
     }
 }
 
+struct ActiveGuard;
+
+impl ActiveGuard {
+    fn activate(env: &SessionEnv) -> ActiveGuard {
+        *RUNTIME_DIR.lock().unwrap_or_else(|e| e.into_inner()) = env.runtime_dir();
+        ACTIVE.store(true, Ordering::SeqCst);
+        sync_gate(env.runtime_dir().as_deref());
+        ActiveGuard
+    }
+}
+
+impl Drop for ActiveGuard {
+    fn drop(&mut self) {
+        ACTIVE.store(false, Ordering::SeqCst);
+        NEEDS_RELOGIN.store(false, Ordering::Relaxed);
+        sync_gate(None);
+        *RUNTIME_DIR.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
+
+/// Whether the GNOME extension loaded in the current session predates frames capture, so logging out and back in once
+/// will load the refreshed files on disk.
+pub fn needs_relogin() -> bool {
+    NEEDS_RELOGIN.load(Ordering::Relaxed)
+}
+
+/// Writes the private runtime gate file only while the GNOME backend is active and Frames is on, and removes it when
+/// Frames turns off.
+pub fn set_frames_enabled(on: bool) {
+    FRAMES_ON.store(on, Ordering::SeqCst);
+    sync_gate(None);
+}
+
 fn ensure_gate(env: &SessionEnv) -> Option<&'static str> {
-    if !FRAMES_ON.load(Ordering::SeqCst) {
+    if !FRAMES_ON.load(Ordering::SeqCst) || !ACTIVE.load(Ordering::SeqCst) {
         return None;
     }
-    let token = gate_token();
-    if let Some(dir) = env.runtime_dir().or_else(dirs::runtime_dir) {
-        let path = gate_path(&dir);
-        let mut written = GATE_WRITTEN.lock().unwrap_or_else(|e| e.into_inner());
-        if written.as_ref() != Some(&path) || !path.is_file() {
-            if let Ok(p) = write_gate(&dir, std::process::id(), token) {
-                *written = Some(p);
-            }
-        }
-    }
-    Some(token)
+    sync_gate(env.runtime_dir().as_deref());
+    Some(gate_token())
 }
 
 fn xml_has_capture(xml: &str) -> bool {
@@ -120,6 +149,10 @@ fn is_unknown_method(err: &zbus::Error) -> bool {
         zbus::Error::MethodError(name, _, _) => name.as_str() == "org.freedesktop.DBus.Error.UnknownMethod",
         _ => false,
     }
+}
+
+fn is_unsupported(err: &zbus::Error) -> bool {
+    matches!(err, zbus::Error::MethodError(name, _, _) if name.as_str() == UNSUPPORTED_ERR)
 }
 
 fn probe_capture(conn: &Connection) {
@@ -147,23 +180,21 @@ pub fn start(env: &SessionEnv, fg: Sender<Option<Foreground>>) -> Result<Running
     let mut watch = Watch::new(&conn, SHELL, Some(SignalSpec { path: PATH, interface: INTERFACE, member: "Changed" }))?;
     let first = focused(&conn).context("the Kairos GNOME Shell extension is not running")?;
     probe_capture(&conn);
+    let active = ActiveGuard::activate(env);
     let (handle, life) = running(NAME);
     thread::spawn(move || {
+        let _active = active;
         let _life = life;
         let mut reporter = Reporter::new(fg);
         if !reporter.report(first) {
             return;
         }
         while watch.next() == Notice::Signal {
-            let Ok(now) = focused(&conn) else {
-                NEEDS_RELOGIN.store(false, Ordering::Relaxed);
-                return;
-            };
+            let Ok(now) = focused(&conn) else { return };
             if !reporter.report(now) {
                 return;
             }
         }
-        NEEDS_RELOGIN.store(false, Ordering::Relaxed);
     });
     Ok(handle)
 }
@@ -189,6 +220,10 @@ pub fn capture(env: &SessionEnv, window: u64, pid: u32) -> Result<Option<Image>>
         Err(e) if is_unknown_method(&e) => {
             NEEDS_RELOGIN.store(true, Ordering::Relaxed);
             bail!("the running GNOME extension is from an older Kairos; log out and back in once");
+        }
+        Err(e) if is_unsupported(&e) => {
+            NEEDS_RELOGIN.store(false, Ordering::Relaxed);
+            bail!("frames aren't supported on this GNOME version");
         }
         Err(e) => return Err(anyhow!(e)).context("GNOME extension capture failed"),
     };
@@ -222,6 +257,10 @@ pub fn pointer(env: &SessionEnv, window: u64, pid: u32) -> Option<Spot> {
         Ok((false, ..)) => None,
         Err(e) if is_unknown_method(&e) => {
             NEEDS_RELOGIN.store(true, Ordering::Relaxed);
+            None
+        }
+        Err(e) if is_unsupported(&e) => {
+            NEEDS_RELOGIN.store(false, Ordering::Relaxed);
             None
         }
         Err(_) => {
@@ -281,6 +320,8 @@ fn decode_png(data: &[u8]) -> Result<Option<Image>> {
 mod tests {
     use super::*;
 
+    static GATE_TEST_LOCK: Mutex<()> = Mutex::new(());
+
     fn encode_rgba_png(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
         let mut out = Vec::new();
         {
@@ -317,16 +358,38 @@ mod tests {
     }
 
     #[test]
-    fn gate_file_is_owner_only() {
+    fn gate_file_is_only_written_while_gnome_is_active_and_removed_when_off() {
+        let _lock = GATE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("kairos-gnome-gate-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        let path = write_gate(&dir, 4242, &"a".repeat(64)).unwrap();
+        let path = gate_path(&dir);
+        let env = SessionEnv::from_pairs(&[("XDG_RUNTIME_DIR", dir.to_str().unwrap())]);
+
+        // Non-GNOME desktop: ACTIVE is false, so enabling Frames writes no gate file.
+        ACTIVE.store(false, Ordering::SeqCst);
+        set_frames_enabled(true);
+        assert_eq!(ensure_gate(&env), None);
+        assert!(!path.exists(), "gate file must not be written when GNOME is not active");
+
+        // GNOME becomes active while Frames is already on: gate file is written with 0600 permissions.
+        let guard = ActiveGuard::activate(&env);
+        assert!(path.exists(), "gate file should appear once GNOME is active");
         assert_eq!(fs::metadata(path.parent().unwrap()).unwrap().permissions().mode() & 0o777, 0o700);
         assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
-        assert_eq!(fs::read_to_string(&path).unwrap(), format!("4242\n{}\n", "a".repeat(64)));
-        remove_gate(&path);
-        assert!(!path.exists());
+        assert!(ensure_gate(&env).is_some());
+
+        // Turning Frames off deletes the gate file immediately.
+        set_frames_enabled(false);
+        assert!(!path.exists(), "gate file must be removed when Frames turns off");
+        assert_eq!(ensure_gate(&env), None);
+
+        // Turning Frames back on and then dropping the GNOME backend also removes the gate file.
+        set_frames_enabled(true);
+        assert!(path.exists());
+        drop(guard);
+        assert!(!path.exists(), "gate file must be removed when GNOME stops");
+        set_frames_enabled(false);
         let _ = fs::remove_dir_all(&dir);
     }
 }
