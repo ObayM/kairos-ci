@@ -13,7 +13,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use zbus::blocking::{Connection, Proxy};
 use zbus::zvariant::Fd;
 
-use super::backend::{running, Reporter, Running};
+use super::backend::{running, Lifeline, Reporter, Running};
 use super::dbus::{self, Notice, SignalSpec, Watch};
 use super::session::SessionEnv;
 use crate::frames::{shrink, Image, Spot};
@@ -98,14 +98,17 @@ fn sync_gate(runtime_dir: Option<&Path>) {
     }
 }
 
-struct ActiveGuard;
+// Holds the lifeline so the supervisor can't start the next backend until this one has cleaned up.
+struct ActiveGuard {
+    _life: Lifeline,
+}
 
 impl ActiveGuard {
-    fn activate(env: &SessionEnv) -> ActiveGuard {
+    fn activate(env: &SessionEnv, life: Lifeline) -> ActiveGuard {
         *RUNTIME_DIR.lock().unwrap_or_else(|e| e.into_inner()) = env.runtime_dir();
         ACTIVE.store(true, Ordering::SeqCst);
         sync_gate(env.runtime_dir().as_deref());
-        ActiveGuard
+        ActiveGuard { _life: life }
     }
 }
 
@@ -180,11 +183,10 @@ pub fn start(env: &SessionEnv, fg: Sender<Option<Foreground>>) -> Result<Running
     let mut watch = Watch::new(&conn, SHELL, Some(SignalSpec { path: PATH, interface: INTERFACE, member: "Changed" }))?;
     let first = focused(&conn).context("the Kairos GNOME Shell extension is not running")?;
     probe_capture(&conn);
-    let active = ActiveGuard::activate(env);
     let (handle, life) = running(NAME);
+    let active = ActiveGuard::activate(env, life);
     thread::spawn(move || {
         let _active = active;
-        let _life = life;
         let mut reporter = Reporter::new(fg);
         if !reporter.report(first) {
             return;
@@ -373,7 +375,8 @@ mod tests {
         assert!(!path.exists(), "gate file must not be written when GNOME is not active");
 
         // GNOME becomes active while Frames is already on: gate file is written with 0600 permissions.
-        let guard = ActiveGuard::activate(&env);
+        let (run, life) = running(NAME);
+        let guard = ActiveGuard::activate(&env, life);
         assert!(path.exists(), "gate file should appear once GNOME is active");
         assert_eq!(fs::metadata(path.parent().unwrap()).unwrap().permissions().mode() & 0o777, 0o700);
         assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
@@ -388,6 +391,7 @@ mod tests {
         set_frames_enabled(true);
         assert!(path.exists());
         drop(guard);
+        assert!(!run.is_alive());
         assert!(!path.exists(), "gate file must be removed when GNOME stops");
         set_frames_enabled(false);
         let _ = fs::remove_dir_all(&dir);
