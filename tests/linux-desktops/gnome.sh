@@ -2,16 +2,17 @@
 # Runs real headless GNOME Shell with our extension and verifies single-window capture,
 # occlusion, XWayland SSD stripping, authorization, pointer, and 1080p/4K latency.
 set -euo pipefail
-[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] || exec dbus-run-session -- bash "$0" "$@"
-
-REPO=$(cd "$(dirname "$0")/../.." && pwd)
-TEST_BIN="${1:-/kairosd-test}"
 
 export XDG_RUNTIME_DIR=/tmp/xdg
 export XDG_DATA_HOME=/tmp/data
 export XDG_CONFIG_HOME=/tmp/config
 export XDG_CACHE_HOME=/tmp/cache
 mkdir -m 700 -p "$XDG_RUNTIME_DIR" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
+
+[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] || exec dbus-run-session -- bash "$0" "$@"
+
+REPO=$(cd "$(dirname "$0")/../.." && pwd)
+TEST_BIN="${1:-/kairosd-test}"
 
 # Run the test binary under the name "kairosd" so /proc/<pid>/exe matches production.
 cp "$TEST_BIN" /tmp/kairosd
@@ -27,6 +28,7 @@ cp "$REPO/packaging/gnome-extension/modern/metadata.json" "$EXT_DIR/metadata.jso
 gsettings set org.gnome.shell disable-user-extensions false
 gsettings set org.gnome.shell enabled-extensions "['kairos-focus@obayy.dev']"
 gsettings set org.gnome.shell disable-extension-version-validation true 2>/dev/null || true
+gsettings set org.gnome.shell welcome-dialog-last-shown-version '99.0' 2>/dev/null || true
 
 export LIBGL_ALWAYS_SOFTWARE=1
 export GALLIUM_DRIVER=llvmpipe
@@ -34,7 +36,7 @@ export MUTTER_DEBUG_DUMMY_MODE_SPECS="3840x2160@60.0"
 
 gnome-shell --headless --wayland --virtual-monitor 3840x2160 >/tmp/gnome-shell.log 2>&1 &
 SHELL_PID=$!
-trap 'status=$?; kill "$SHELL_PID" 2>/dev/null || true; if [ "$status" -ne 0 ]; then echo "=== gnome-shell.log ==="; tail -80 /tmp/gnome-shell.log; fi' EXIT
+trap 'status=$?; if [ "$status" -ne 0 ]; then echo "=== gnome-extensions info ==="; gnome-extensions info kairos-focus@obayy.dev 2>&1 || true; echo "=== gnome-shell.log ==="; tail -80 /tmp/gnome-shell.log; fi; kill "$SHELL_PID" 2>/dev/null || true' EXIT
 
 wait_for() {
   for _ in $(seq 150); do
@@ -49,7 +51,7 @@ has_extension() {
     org.freedesktop.DBus.Introspectable.Introspect | grep -q 'CaptureWindow'
 }
 
-wait_for has_extension || { echo "extension did not come up on D-Bus"; cat /tmp/gnome-shell.log; exit 1; }
+wait_for has_extension || { echo "extension did not come up on D-Bus"; exit 1; }
 
 WAYLAND_DISPLAY=$(ls "$XDG_RUNTIME_DIR" | grep -E '^wayland-[0-9]+$' | head -n 1)
 export WAYLAND_DISPLAY
