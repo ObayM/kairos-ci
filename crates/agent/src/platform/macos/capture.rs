@@ -654,6 +654,10 @@ app.run()
             rss_kib()
         );
 
+        // Also check a window wider than MAX_W so shrink() exercises downscaling on real pixels.
+        let wide_img = capture_window(win as u32, pid).unwrap().unwrap();
+        assert!(wide_img.w <= crate::frames::MAX_W);
+
         // Cover the target window with a normal layer-0 red window.
         writeln!(stdin, "COVER").unwrap();
         stdin.flush().unwrap();
@@ -697,5 +701,23 @@ app.run()
         let _ = stdin.flush();
         let _ = child.wait();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // Run in a LaunchAgent context that lacks Screen Recording permission, with a real window in front.
+    #[test]
+    #[ignore = "needs a macOS GUI session without Screen Recording permission"]
+    fn macos_capture_reports_denied_without_permission() {
+        assert!(!CGPreflightScreenCaptureAccess(), "expected Screen Recording permission to be missing here");
+        assert_eq!(capture_access(), CaptureAccess::Denied);
+        let (front, _) = front::front_windows();
+        let (pid, win) = front.expect("a visible normal window in front");
+        // Pointer tracking still works without Screen Recording permission.
+        assert!(pointer("cgwindowlist", win, pid).is_some(), "pointer should not need Screen Recording");
+        let err = capture("cgwindowlist", win, pid).unwrap_err();
+        assert_eq!(
+            err.downcast_ref::<CaptureBlocked>().copied(),
+            Some(CaptureBlocked(CaptureAccess::Denied)),
+            "expected CaptureBlocked(Denied), got {err:#}"
+        );
     }
 }

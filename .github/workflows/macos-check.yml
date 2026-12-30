@@ -25,7 +25,14 @@ jobs:
           done
       - name: build
         timeout-minutes: 8
-        run: cargo test -p kairos-agent --locked --no-run && cargo build -p kairos-agent --locked
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+        run: |
+          set -eu
+          cargo test -p kairos-agent --locked --no-run
+          cargo build -p kairos-agent --locked
+          otool -l target/debug/kairosd | grep -A4 LC_BUILD_VERSION | grep -q 'minos 12.0'
+          ! otool -L target/debug/kairosd | grep -q ScreenCaptureKit
       - name: unit tests
         timeout-minutes: 2
         run: cargo test -p kairos-agent --locked
@@ -35,10 +42,55 @@ jobs:
         env:
           KAIROS_FRAME_OUT_DIR: ${{ runner.temp }}/frames-out
         run: |
+          set -eu
           mkdir -p "$KAIROS_FRAME_OUT_DIR"
           system_profiler SPDisplaysDataType || true
-          cargo test -p kairos-agent --locked -- --ignored --nocapture --test-threads=1
-      - name: macOS Screen Recording permission and dialog probes
+          cargo test -p kairos-agent --locked -- --ignored --nocapture --test-threads=1 --skip macos_capture_reports_denied_without_permission
+      - name: release-build capture timing and LaunchAgent denied-permission test
+        if: ${{ !cancelled() }}
+        timeout-minutes: 6
+        env:
+          OUT: ${{ runner.temp }}/frames-out
+        run: |
+          set -eu
+          mkdir -p "$OUT"
+          cargo test --release -p kairos-agent --locked macos_capture_takes_the_window_in_front_and_nothing_else -- --ignored --nocapture --exact
+          test_bin=$(cargo test -p kairos-agent --locked --no-run --message-format=json | jq -r 'select(.target.name == "kairosd" and .executable != null) | .executable' | tail -1)
+          open -a TextEdit
+          sleep 2
+          uid=$(id -u)
+          plist="$RUNNER_TEMP/dev.obayy.kairos.denied.plist"
+          cat > "$plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>Label</key><string>dev.obayy.kairos.denied</string>
+            <key>ProgramArguments</key><array>
+              <string>$test_bin</string>
+              <string>macos_capture_reports_denied_without_permission</string>
+              <string>--ignored</string>
+              <string>--exact</string>
+              <string>--nocapture</string>
+            </array>
+            <key>RunAtLoad</key><true/>
+            <key>ProcessType</key><string>Background</string>
+            <key>StandardOutPath</key><string>$OUT/denied-test.stdout</string>
+            <key>StandardErrorPath</key><string>$OUT/denied-test.stderr</string>
+          </dict>
+          </plist>
+          PLIST
+          launchctl bootout "gui/$uid/dev.obayy.kairos.denied" 2>/dev/null || true
+          launchctl bootstrap "gui/$uid" "$plist"
+          for _ in $(seq 30); do
+            grep -q 'test result:' "$OUT/denied-test.stdout" 2>/dev/null && break
+            sleep 0.5
+          done
+          launchctl bootout "gui/$uid/dev.obayy.kairos.denied" 2>/dev/null || true
+          cat "$OUT/denied-test.stdout" "$OUT/denied-test.stderr" 2>/dev/null || true
+          grep -q 'test result: ok. 1 passed' "$OUT/denied-test.stdout"
+          screencapture -x "$OUT/after-denied-test-no-dialog.png" || true
+      - name: macOS Screen Recording permission dialog (Kairos.app vs kairosd)
         if: ${{ !cancelled() }}
         timeout-minutes: 3
         env:
@@ -88,39 +140,7 @@ jobs:
           EOF
           swiftc "$RUNNER_TEMP/probe.swift" -o "$RUNNER_TEMP/kairosd" -framework AppKit -framework CoreGraphics -framework ScreenCaptureKit
 
-          echo "=== 1. Runner shell preflight ==="
-          "$RUNNER_TEMP/kairosd" check
-
-          echo "=== 2. Bare binary via LaunchAgent (same shape as kairosd) ==="
-          uid=$(id -u)
-          plist="$RUNNER_TEMP/dev.obayy.kairos.probe.plist"
-          cat > "$plist" <<PLIST
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>Label</key><string>dev.obayy.kairos.probe</string>
-            <key>ProgramArguments</key><array>
-              <string>$RUNNER_TEMP/kairosd</string>
-              <string>sck</string>
-              <string>$OUT/probe-launchd.txt</string>
-            </array>
-            <key>RunAtLoad</key><true/>
-            <key>ProcessType</key><string>Background</string>
-            <key>StandardOutPath</key><string>$OUT/probe-launchd.stdout</string>
-            <key>StandardErrorPath</key><string>$OUT/probe-launchd.stderr</string>
-          </dict>
-          </plist>
-          PLIST
-          launchctl bootout "gui/$uid/dev.obayy.kairos.probe" 2>/dev/null || true
-          launchctl bootstrap "gui/$uid" "$plist"
-          sleep 3
-          screencapture -x "$OUT/dialog-launchd.png" || true
-          sleep 4
-          launchctl bootout "gui/$uid/dev.obayy.kairos.probe" 2>/dev/null || true
-          cat "$OUT/probe-launchd.txt" "$OUT/probe-launchd.stdout" "$OUT/probe-launchd.stderr" 2>/dev/null || true
-
-          echo "=== 3. Fresh .app bundle (Kairos.app shape) ==="
+          echo "=== Fresh .app bundle (Kairos.app shape) — run first so its dialog is unobstructed ==="
           app="$RUNNER_TEMP/Kairos.app"
           rm -rf "$app"
           mkdir -p "$app/Contents/MacOS"
