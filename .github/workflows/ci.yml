@@ -4,19 +4,33 @@ on:
     branches: [main]
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      intel:
+        description: Intel Mac too
+        type: boolean
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  # Intel Macs are slow and scarce, so only release tags get them, or a manual run that asks.
+  systems:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+    steps:
+      - id: pick
+        env:
+          INTEL: ${{ inputs.intel }}
+        run: |
+          intel=',{"os":"macos-15-intel","target":"macos-x86_64"}'
+          if [ "$GITHUB_REF_TYPE" != tag ] && [ "$INTEL" != true ]; then intel=""; fi
+          echo 'matrix=[{"os":"ubuntu-latest","target":"linux-x86_64"},{"os":"windows-latest","target":"windows-x86_64"},{"os":"macos-latest","target":"macos-aarch64"}'"$intel]" >> "$GITHUB_OUTPUT"
   test:
+    needs: systems
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: ubuntu-latest, target: linux-x86_64 }
-          - { os: windows-latest, target: windows-x86_64 }
-          - { os: macos-latest, target: macos-aarch64 }
-          - { os: macos-15-intel, target: macos-x86_64 }
+        include: ${{ fromJSON(needs.systems.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -33,7 +47,7 @@ jobs:
         if: runner.os != 'Windows'
         uses: actions/checkout@v4
         with:
-          ref: lab
+          repository: ObayM/kairos-lab
           path: lab
           sparse-checkout: |
             samples
@@ -60,14 +74,11 @@ jobs:
         run: cargo test --locked -p kairos-core --features client -- --ignored --exact wakatime_cli::tests::the_official_wakatime_cli_replaces_an_older_one_kairos_got --nocapture
   # Apart from the tests, so a lab run can take the binaries as soon as they are built.
   build:
+    needs: systems
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: ubuntu-latest, target: linux-x86_64 }
-          - { os: windows-latest, target: windows-x86_64 }
-          - { os: macos-latest, target: macos-aarch64 }
-          - { os: macos-15-intel, target: macos-x86_64 }
+        include: ${{ fromJSON(needs.systems.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
