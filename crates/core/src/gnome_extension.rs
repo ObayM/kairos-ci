@@ -195,6 +195,7 @@ mod tests {
             assert!(js.contains("dev.obayy.Kairos.Focus1"));
             assert!(js.contains("'/dev/obayy/Kairos'"));
             assert!(js.contains("name=\"Get\"") && js.contains("name=\"GetWindow\"") && js.contains("name=\"Changed\""));
+            assert!(js.contains("name=\"CaptureWindow\"") && js.contains("name=\"GetPointer\""));
         }
     }
 
