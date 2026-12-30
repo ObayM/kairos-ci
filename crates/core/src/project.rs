@@ -357,8 +357,11 @@ fn one_project(folder: &Path, holders: &[PathBuf]) -> bool {
 
 /// For a file an agent changed in a folder with no project: the folder right inside home, Documents, Desktop, Downloads or
 /// a synced folder that holds it, the way a folder right inside ~/Projects is one. None for a file directly in one of them or in a hidden
-/// or tool folder.
+/// or tool folder, except where Antigravity puts new projects.
 pub fn loose_project(dir: &Path) -> Option<Project> {
+    if let Some(p) = home_of(dir).or_else(dirs::home_dir).and_then(|home| antigravity_project(dir, &home)) {
+        return Some(p);
+    }
     let holders = home_of(dir).map_or_else(
         || holders(dir),
         |home| HOLDER_NAMES.iter().map(|d| home.join(d)).chain(synced_holders(&home, dir)).chain([home.clone()]).collect(),
@@ -367,6 +370,13 @@ pub fn loose_project(dir: &Path) -> Option<Project> {
     if tool_folder(&root) || (cfg!(target_os = "macos") && root.file_name()? == "Library") {
         return None;
     }
+    Some(Project { id: root.file_name()?.to_string_lossy().into_owned(), root })
+}
+
+/// A project Antigravity made in a chat with no folder open: it's told to put each in a folder of its own in here.
+fn antigravity_project(dir: &Path, home: &Path) -> Option<Project> {
+    let holders = ["antigravity", "antigravity-ide", "antigravity-cli"].map(|app| home.join(".gemini").join(app).join("scratch"));
+    let root = loose_root(dir, &holders)?;
     Some(Project { id: root.file_name()?.to_string_lossy().into_owned(), root })
 }
 
@@ -593,6 +603,11 @@ mod tests {
         assert_eq!(id(project_from_files(&home.join("projects/game/src"))).as_deref(), Some("game"));
         assert_eq!(project_of(&home.join("notes")), None);
         assert_eq!(id(loose_project(&home.join("notes/a"))).as_deref(), Some("notes"));
+        for app in ["antigravity", "antigravity-ide", "antigravity-cli"] {
+            let made = home.join(".gemini").join(app).join("scratch");
+            assert_eq!(loose_project(&made.join("site/css")), Some(Project { id: "site".into(), root: made.join("site") }), "Antigravity's new projects");
+            assert_eq!((loose_project(&made), loose_project(&made.with_file_name("brain").join("c1"))), (None, None), "its own files");
+        }
         assert!(own_folder(&home.join("projects/game")) && !tool_folder(&home.join("projects/game")), "though the copy is in a tool's folder here");
         assert!(tool_folder(&home.join(".cargo/registry")));
     }
