@@ -1,0 +1,1028 @@
+import "../fonts/FunnelDisplay-Bold.ttf";
+import "../fonts/FunnelDisplay-SemiBold.ttf";
+import "../fonts/FunnelSans-Regular.ttf";
+import "../fonts/FunnelSans-SemiBold.ttf";
+import "../fonts/IBMPlexMono-Regular.ttf";
+import { ScrollView } from "std-widgets.slint";
+
+export struct Part { share: float, color: color }
+export struct KindRow { label: string, time: string, color: color }
+export struct SessionRow {
+    gap: string,
+    from: string,
+    to: string,
+    project: string,
+    tools: string,
+    facts: string,
+    total: string,
+    live: bool,
+    strip: image,
+    strip-width: length,
+}
+export struct ProjectRow { name: string, tools: string, total: string, share: float, parts: [Part], days: [float] }
+export struct Column { label: string, now: bool, cells: [color] }
+export struct ToolRow { name: string, note: string }
+export struct FrameCell { shown: bool, id: int, x: length, y: length, time: string, picture: bool, picked: bool, small: image }
+export struct FrameRun {
+    shown: bool,
+    y: length,
+    card-y: length,
+    card-height: length,
+    app: string,
+    project: string,
+    shared: bool,
+    facts: string,
+}
+export struct Fact { name: string, value: string }
+
+global Look {
+    out property <color> paper: #f5f5f8;
+    out property <color> card: #ffffff;
+    out property <color> line: #e2e1ea;
+    out property <color> tint: #ecebf3;
+    out property <color> ink: #1d1633;
+    out property <color> soft: #57536b;
+    out property <color> field: #3a33a3;
+    out property <color> field-soft: #d3d0f5;
+    out property <color> agent: #a297f5;
+    out property <string> head: "Funnel Display";
+    out property <string> mono: "IBM Plex Mono";
+}
+
+component Press inherits Rectangle {
+    in property <string> text;
+    in property <bool> main;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: keys;
+    background: touch.has-hover ? Look.tint : transparent;
+    height: 48px;
+    Text { text: root.text; font-weight: 600; font-size: 15px; color: root.main ? Look.field : Look.ink; }
+    if keys.has-focus: Rectangle { width: parent.width - 6px; height: parent.height - 6px; border-width: 2px; border-color: Look.field; }
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == " ") { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component Stack inherits HorizontalLayout {
+    in property <[Part]> parts;
+    spacing: 2px;
+    for p in root.parts: Rectangle { height: 8px; min-width: 1px; preferred-width: 0px; horizontal-stretch: p.share; background: p.color; }
+}
+
+component Kinds inherits VerticalLayout {
+    in property <[KindRow]> kinds;
+    for k in root.kinds: HorizontalLayout {
+        height: root.kinds.length > 6 ? 27px : 32px;
+        spacing: 11px;
+        VerticalLayout { alignment: center; Rectangle { width: 11px; height: 11px; background: k.color; } }
+        Text { text: k.label; color: white; font-size: 16px; vertical-alignment: center; horizontal-stretch: 1; }
+        Text { text: k.time; color: white; font-size: 16px; font-weight: 600; vertical-alignment: center; }
+    }
+}
+
+component Live inherits HorizontalLayout {
+    in property <color> color: Look.field;
+    VerticalLayout { alignment: center; Rectangle { width: 9px; height: 9px; background: root.color; } }
+}
+
+component Link inherits Rectangle {
+    in property <string> text;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout { Text { text: root.text; font-weight: 600; color: Look.field; vertical-alignment: center; } }
+    Rectangle { y: parent.height / 2 + 10px; height: 2px; background: touch.has-hover ? Look.field : transparent; }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component Panel inherits Window {
+    in property <string> total: "0m";
+    in property <image> dial;
+    in property <string> now-project;
+    in property <string> now-tool;
+    in property <bool> tracking;
+    in property <bool> paused;
+    in property <bool> offline;
+    in property <bool> signed-out;
+    in property <[ProjectRow]> projects;
+    in property <string> agents;
+    private property <bool> choosing;
+    callback pause(int);
+    callback resume;
+    callback open;
+    callback dismiss;
+    callback sign-in;
+
+    title: "Kairos";
+    no-frame: true;
+    always-on-top: true;
+    width: 352px;
+    height: body.preferred-height;
+    background: Look.card;
+    default-font-family: "Funnel Sans";
+    default-font-size: 15px;
+    forward-focus: scope;
+
+    scope := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape) { root.dismiss(); return accept; }
+            return reject;
+        }
+        body := VerticalLayout {
+            Rectangle {
+                background: Look.field;
+                height: 152px;
+                Text { x: 20px; y: 46px; text: root.total; color: white; font-family: Look.head; font-weight: 700; font-size: 44px; letter-spacing: -1px; }
+                Text { x: 20px; y: 98px; text: "today on this device"; color: Look.field-soft; }
+                Image { x: parent.width - self.width - 20px; width: 112px; height: 112px; source: root.dial; opacity: root.paused ? 0.55 : 1; }
+            }
+            Rectangle {
+                background: Look.tint;
+                height: 46px;
+                HorizontalLayout {
+                    padding-left: 20px; padding-right: 20px; spacing: 10px;
+                    Live { color: root.tracking ? Look.field : #9a96ae; }
+                    Text { text: root.now-project; font-weight: 600; color: Look.ink; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                    Text { text: root.now-tool; color: Look.soft; vertical-alignment: center; }
+                    if root.signed-out: Link { text: "Sign in"; clicked => { root.sign-in(); } }
+                }
+            }
+            VerticalLayout {
+                padding: 18px; padding-left: 20px; padding-right: 20px; spacing: 16px;
+                for p in root.projects: VerticalLayout {
+                    spacing: 7px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text { text: p.name; color: Look.ink; overflow: elide; horizontal-stretch: 1; }
+                        Text { text: p.total; color: Look.ink; font-weight: 600; }
+                    }
+                    HorizontalLayout {
+                        Stack { parts: p.parts; width: 312px * max(p.share, 0.03); }
+                        Rectangle { }
+                    }
+                }
+                if root.agents != "": HorizontalLayout {
+                    spacing: 9px;
+                    VerticalLayout { alignment: center; Rectangle { width: 9px; height: 3px; background: Look.agent; } }
+                    Text { text: "Your agents ran"; color: Look.soft; font-size: 14px; }
+                    Text { text: root.agents; color: Look.ink; font-size: 14px; font-weight: 600; horizontal-stretch: 1; }
+                }
+            }
+            Rectangle { height: 1px; background: Look.line; }
+            HorizontalLayout {
+                if root.choosing: Press { text: "30 minutes"; clicked => { root.choosing = false; root.pause(30); } }
+                if root.choosing: Press { text: "1 hour"; clicked => { root.choosing = false; root.pause(60); } }
+                if root.choosing: Press { text: "Until tomorrow"; clicked => { root.choosing = false; root.pause(0); } }
+                if !root.choosing && !root.offline: Press { text: root.paused ? "Resume" : "Pause"; clicked => { if (root.paused) { root.resume(); } else { root.choosing = true; } } }
+                if !root.choosing && !root.offline: Rectangle { width: 1px; background: Look.line; }
+                if !root.choosing: Press { text: "Open Kairos"; main: true; clicked => { root.open(); } }
+            }
+        }
+    }
+}
+
+component Chip inherits Rectangle {
+    in property <string> text;
+    in property <color> text-color: Look.ink;
+    in property <color> fill: Look.tint;
+    in property <color> ring: Look.field;
+    in property <bool> enabled: true;
+    in property <string> label: root.text;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    forward-focus: keys;
+    background: touch.has-hover && root.enabled ? root.fill.darker(6%) : root.fill;
+    height: 36px;
+    HorizontalLayout {
+        padding-left: 14px; padding-right: 14px; alignment: center;
+        Text { text: root.text; font-weight: 600; font-size: 14px; color: root.text-color; opacity: root.enabled ? 1 : 0.5; vertical-alignment: center; }
+    }
+    if keys.has-focus: Rectangle { x: 2px; y: 2px; width: parent.width - 4px; height: parent.height - 4px; border-width: 2px; border-color: root.ring; }
+    keys := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == " ") { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+    touch := TouchArea { enabled: root.enabled; mouse-cursor: root.enabled ? pointer : default; clicked => { root.clicked(); } }
+}
+
+component Switch inherits Rectangle {
+    in property <bool> on;
+    in property <string> label;
+    callback flip(bool);
+    accessible-role: switch;
+    accessible-label: root.label;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { root.flip(!root.on); }
+    forward-focus: keys;
+    width: 42px; height: 22px;
+    background: root.on ? Look.field : #b9b6c9;
+    Rectangle { x: root.on ? parent.width - self.width - 3px : 3px; y: 3px; width: 16px; height: 16px; background: white; }
+    if keys.has-focus: Rectangle { x: -4px; y: -4px; width: parent.width + 8px; height: parent.height + 8px; border-width: 2px; border-color: Look.field; }
+    keys := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == " ") { root.flip(!root.on); return accept; }
+            return reject;
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.flip(!root.on); } }
+}
+
+component Setting inherits Rectangle {
+    in property <string> name;
+    in property <string> note;
+    in property <bool> trouble;
+    background: Look.card;
+    HorizontalLayout {
+        padding: 13px; padding-left: 20px; padding-right: 20px; spacing: 18px;
+        VerticalLayout {
+            horizontal-stretch: 1; alignment: center; spacing: 3px;
+            Text { text: root.name; font-size: 16px; font-weight: 600; color: Look.ink; wrap: char-wrap; }
+            if root.note != "": Text { text: root.note; font-size: 14px; color: root.trouble ? Look.ink : Look.soft; wrap: word-wrap; }
+        }
+        VerticalLayout { alignment: center; min-height: 36px; @children }
+    }
+}
+
+component Title inherits Text {
+    font-weight: 600; color: Look.soft; height: 30px;
+}
+
+component Tab inherits Rectangle {
+    in property <string> text;
+    in property <bool> current;
+    callback clicked;
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-item-selected: root.current;
+    accessible-action-default => { root.clicked(); }
+    background: root.current ? #e6e4f0 : transparent;
+    height: 34px;
+    HorizontalLayout {
+        padding-left: 12px; padding-right: 12px;
+        Text { text: root.text; vertical-alignment: center; font-weight: root.current ? 600 : 400; color: root.current || touch.has-hover ? Look.ink : Look.soft; }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component Step inherits Rectangle {
+    in property <bool> back;
+    in property <bool> enabled: true;
+    in property <string> label;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.clicked(); }
+    width: 32px; height: 32px;
+    background: touch.has-hover && root.enabled ? Look.tint : Look.card;
+    // The same pixel arrow as on the dashboard.
+    for i in 5: Rectangle {
+        width: 2px; height: 2px;
+        x: 13px + (root.back ? abs(i - 2) : 2 - abs(i - 2)) * 2px;
+        y: 11px + i * 2px;
+        background: Look.ink;
+        opacity: root.enabled ? 1 : 0.3;
+    }
+    touch := TouchArea { enabled: root.enabled; mouse-cursor: root.enabled ? pointer : default; clicked => { root.clicked(); } }
+}
+
+component Head inherits HorizontalLayout {
+    in property <string> text;
+    in property <bool> steps;
+    in property <bool> has-previous: true;
+    in property <bool> has-next;
+    in property <string> unit;
+    callback step(int);
+    height: 32px;
+    spacing: 6px;
+    Text { text: root.text; font-family: Look.head; font-weight: 600; font-size: 26px; color: Look.ink; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+    if root.steps: Step { back: true; enabled: root.has-previous; label: "Previous " + root.unit; clicked => { root.step(-1); } }
+    if root.steps: Step { enabled: root.has-next; label: "Next " + root.unit; clicked => { root.step(1); } }
+}
+
+component SessionView inherits VerticalLayout {
+    in property <SessionRow> item;
+    in property <bool> tracking;
+    callback hover(bool);
+    if root.item.gap != "": HorizontalLayout { height: 32px; padding-left: 102px; Text { text: root.item.gap; font-size: 13px; color: Look.soft; vertical-alignment: center; } }
+    if root.item.gap == "": Rectangle { height: 8px; }
+    Rectangle {
+        background: Look.card;
+        Rectangle { x: 0; width: 4px; background: touch.has-hover ? Look.field : transparent; }
+        HorizontalLayout {
+            padding: 16px; padding-left: 20px; padding-right: 20px; spacing: 16px;
+            VerticalLayout {
+                width: 66px; alignment: start; spacing: 3px;
+                Text { text: root.item.from; font-family: Look.mono; font-size: 14px; color: Look.ink; }
+                Text { text: root.item.to; font-family: Look.mono; font-size: 14px; color: Look.soft; }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1; spacing: 9px; alignment: start;
+                HorizontalLayout {
+                    spacing: 10px;
+                    Text { text: root.item.project; font-size: 17px; font-weight: 600; color: Look.ink; overflow: elide; max-width: self.preferred-width; }
+                    Text { text: root.item.tools; font-size: 14px; color: Look.soft; vertical-alignment: bottom; overflow: elide; horizontal-stretch: 1; }
+                }
+                Rectangle { height: 18px; min-width: 0px; Image { x: 0; source: root.item.strip; width: min(root.item.strip-width, parent.width); height: 18px; image-fit: fill; image-rendering: pixelated; } }
+                if root.item.facts != "": Text { text: root.item.facts; font-size: 14px; color: Look.soft; overflow: elide; }
+            }
+            VerticalLayout {
+                alignment: start; spacing: 5px;
+                Text { text: root.item.total; font-family: Look.head; font-weight: 600; font-size: 20px; color: Look.ink; horizontal-alignment: right; }
+                if root.item.live && root.tracking: HorizontalLayout { alignment: end; spacing: 7px; Live { } Text { text: "Tracking"; font-size: 14px; color: Look.field; } }
+            }
+        }
+        touch := TouchArea { changed has-hover => { root.hover(self.has-hover); } }
+    }
+}
+
+component ToolList inherits VerticalLayout {
+    in property <string> title;
+    in property <[ToolRow]> tools;
+    spacing: 2px;
+    Text { text: root.title; font-weight: 600; color: Look.soft; height: 30px; }
+    for t in root.tools: Rectangle {
+        background: Look.card;
+        height: 54px;
+        HorizontalLayout {
+            padding-left: 20px; padding-right: 20px; spacing: 18px;
+            Live { color: #2fbf9a; }
+            Text { text: t.name; font-size: 16px; font-weight: 600; color: Look.ink; vertical-alignment: center; horizontal-stretch: 1; }
+            Text { text: t.note; font-size: 14px; color: Look.soft; vertical-alignment: center; }
+        }
+    }
+}
+
+component Check inherits Rectangle {
+    in property <bool> on;
+    width: 24px; height: 24px;
+    background: root.on ? Look.field : white;
+    if !root.on: Rectangle { width: 14px; height: 14px; border-width: 2px; border-color: Look.ink; }
+    if root.on: Rectangle {
+        width: 14px; height: 14px;
+        for i in 6: Rectangle { width: 2px; height: 4px; x: 1px + i * 2px; y: (i < 2 ? 5px + i * 2px : 11px - i * 2px); background: white; }
+    }
+}
+
+component FrameTile inherits Rectangle {
+    in property <FrameCell> item;
+    in property <length> picture-height;
+    in property <bool> picking;
+    callback flip;
+    callback view;
+    if root.item.picture: Rectangle {
+        accessible-role: checkbox;
+        accessible-label: "Pick the picture from " + root.item.time;
+        accessible-checkable: true;
+        accessible-checked: root.item.picked;
+        accessible-action-default => { root.flip(); }
+        forward-focus: keys;
+        if root.item.picked || touch.has-hover || keys.has-focus: Rectangle { x: -3px; y: -3px; width: parent.width + 6px; height: root.picture-height + 6px; background: root.item.picked || keys.has-focus ? Look.field : Look.field-soft; }
+        Rectangle {
+            y: 0; height: root.picture-height; background: Look.tint;
+            Image { width: 100%; height: 100%; source: root.item.small; image-fit: fill; }
+            if root.picking || touch.has-hover || keys.has-focus: Check { x: 8px; y: 8px; on: root.item.picked; }
+        }
+        keys := FocusScope {
+            focus-on-click: false;
+            key-pressed(e) => {
+                if (e.text == " ") { root.flip(); return accept; }
+                if (e.text == Key.Return) { root.view(); return accept; }
+                return reject;
+            }
+        }
+        touch := TouchArea { mouse-cursor: pointer; clicked => { root.flip(); } double-clicked => { root.view(); } }
+    }
+    if !root.item.picture: Rectangle {
+        y: 0; height: root.picture-height; background: Look.paper;
+        Text { text: "Nothing changed"; font-size: 13px; color: Look.soft; }
+    }
+    Text { y: root.picture-height + 7px; x: 0; text: root.item.time; font-family: Look.mono; font-size: 12px; color: Look.soft; }
+}
+
+component Choice inherits Rectangle {
+    in property <[string]> options;
+    in property <bool> enabled: true;
+    in-out property <int> chosen: -1;
+    out property <bool> other: root.chosen >= root.options.length;
+    function moved(e: KeyEvent) -> bool {
+        if (e.text == Key.DownArrow) { root.chosen = min(root.chosen + 1, root.options.length); return true; }
+        if (e.text == Key.UpArrow) { root.chosen = max(root.chosen - 1, 0); return true; }
+        return false;
+    }
+    property <string> shown: root.chosen < 0 ? "Pick a project" : root.other ? "Other…" : root.options[root.chosen];
+    accessible-role: combobox;
+    accessible-label: "Project";
+    accessible-value: root.shown;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { list.show(); }
+    forward-focus: keys;
+    height: 40px;
+    background: white;
+    HorizontalLayout {
+        padding-left: 14px; padding-right: 38px;
+        Text { text: root.shown; color: root.chosen < 0 ? Look.soft : Look.ink; font-size: 15px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+    }
+    for i in 5: Rectangle { width: 2px; height: 2px; x: parent.width - 24px + i * 2px; y: 21px - abs(i - 2) * 2px; background: Look.ink; }
+    if keys.has-focus: Rectangle { x: -4px; y: -4px; width: parent.width + 8px; height: parent.height + 8px; border-width: 2px; border-color: white; }
+    keys := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == " ") { list.show(); return accept; }
+            return root.moved(e) ? accept : reject;
+        }
+    }
+    TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { list.show(); } }
+    list := PopupWindow {
+        x: 0; y: root.height + 2px;
+        width: root.width;
+        height: min(root.options.length + 1, 5) * 36px + 4px;
+        forward-focus: listed;
+        Rectangle {
+            background: Look.card;
+            border-width: 2px; border-color: Look.ink;
+            listed := FocusScope {
+                init => { self.focus(); }
+                key-pressed(e) => {
+                    if (e.text == Key.Return || e.text == " " || e.text == Key.Escape) { list.close(); return accept; }
+                    return root.moved(e) ? accept : reject;
+                }
+            }
+            property <int> chosen: root.chosen;
+            changed chosen => { rows.content-y = -max(0px, min((self.chosen - 2) * 36px, (root.options.length + 1) * 36px - rows.visible-height)); }
+            rows := ScrollView {
+                x: 2px; y: 2px; width: parent.width - 4px; height: parent.height - 4px;
+                content-width: self.visible-width;
+                VerticalLayout {
+                    for i in root.options.length + 1: Rectangle {
+                        height: 36px;
+                        accessible-role: list-item;
+                        accessible-label: name.text;
+                        accessible-action-default => { root.chosen = i; list.close(); }
+                        background: over.has-hover || i == root.chosen ? Look.tint : transparent;
+                        name := Text { x: 12px; width: parent.width - 24px; text: i < root.options.length ? root.options[i] : "Other…"; color: Look.ink; font-size: 15px; vertical-alignment: center; overflow: elide; }
+                        over := TouchArea { mouse-cursor: pointer; clicked => { root.chosen = i; list.close(); } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component Field inherits Rectangle {
+    in property <string> hint;
+    in-out property <string> text <=> input.text;
+    callback accepted;
+    forward-focus: input;
+    height: 40px;
+    background: white;
+    if input.has-focus: Rectangle { x: -4px; y: -4px; width: parent.width + 8px; height: parent.height + 8px; border-width: 2px; border-color: white; }
+    Rectangle {
+        x: 14px; width: parent.width - 28px; clip: true;
+        if input.text == "": Text { x: 0; text: root.hint; color: Look.soft; font-size: 15px; }
+        input := TextInput {
+            width: 100%; height: 100%;
+            accessible-label: root.hint;
+            single-line: true; vertical-alignment: center; font-size: 15px; color: Look.ink;
+            selection-background-color: Look.field; selection-foreground-color: white;
+            accepted => { root.accepted(); }
+        }
+    }
+}
+
+component Viewer inherits Rectangle {
+    in property <string> title;
+    in property <[Fact]> facts;
+    in property <image> large;
+    in property <length> large-width;
+    in property <length> large-height;
+    in property <int> at;
+    in property <int> count;
+    in property <bool> playing;
+    in property <bool> busy;
+    in property <string> trouble;
+    in-out property <bool> confirming;
+    callback close;
+    callback step(int);
+    callback go(int);
+    callback play-or-pause;
+    callback delete;
+    background: Look.card;
+    forward-focus: keys;
+    init => { keys.focus(); }
+    // The button that had it is gone.
+    changed confirming => { keys.focus(); }
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.LeftArrow) { root.step(-1); return accept; }
+            if (e.text == Key.RightArrow) { root.step(1); return accept; }
+            if (e.text == " ") { root.play-or-pause(); return accept; }
+            if (e.text == Key.Escape) { if (root.confirming) { root.confirming = false; } else { root.close(); } return accept; }
+            return reject;
+        }
+        VerticalLayout {
+            HorizontalLayout {
+                height: 56px; padding: 10px; padding-left: 24px; padding-right: 24px; spacing: 20px;
+                Text { text: root.title; font-family: Look.mono; font-size: 14px; color: Look.ink; vertical-alignment: center; }
+                HorizontalLayout {
+                    horizontal-stretch: 1; spacing: 16px; alignment: start;
+                    for f in root.facts: HorizontalLayout {
+                        spacing: 6px;
+                        Text { text: f.name; font-size: 14px; color: Look.soft; vertical-alignment: center; }
+                        Text { text: f.value; font-size: 14px; font-weight: 600; color: Look.ink; vertical-alignment: center; overflow: elide; max-width: min(self.preferred-width, 200px); }
+                    }
+                }
+                Chip { text: "Close"; clicked => { root.close(); } }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                background: Look.tint;
+                clip: true;
+                // Drawn at its own size, or as large as fits when the screen counts more than one pixel as one.
+                property <float> by: min(root.large-width / 1px / max(1, root.large.width), root.large-height / 1px / max(1, root.large.height), 1);
+                Image { source: root.large; width: root.large.width * parent.by * 1px; height: root.large.height * parent.by * 1px; image-fit: fill; accessible-role: image; accessible-label: root.title; }
+            }
+            HorizontalLayout {
+                height: 64px; padding: 14px; padding-left: 24px; padding-right: 24px; spacing: 10px;
+                if !root.confirming: VerticalLayout { alignment: center; Step { back: true; label: "Previous picture"; enabled: root.at > 0; clicked => { root.step(-1); } } }
+                if !root.confirming: Chip { width: 78px; text: root.playing ? "Pause" : "Play"; clicked => { root.play-or-pause(); } }
+                if !root.confirming: VerticalLayout { alignment: center; Step { label: "Next picture"; enabled: root.at < root.count - 1; clicked => { root.step(1); } } }
+                if !root.confirming: Rectangle {
+                    horizontal-stretch: 1; min-width: 60px;
+                    accessible-role: slider;
+                    accessible-label: "Where in the day";
+                    accessible-value: root.at + 1;
+                    accessible-value-minimum: 1;
+                    accessible-value-maximum: root.count;
+                    accessible-action-increment => { root.step(1); }
+                    accessible-action-decrement => { root.step(-1); }
+                    property <length> room: self.width - 14px;
+                    property <length> now: root.count > 1 ? self.room * root.at / (root.count - 1) : 0px;
+                    Rectangle { x: 0; height: 4px; background: Look.line; }
+                    Rectangle { x: 0; width: parent.now; height: 4px; background: Look.field; }
+                    Rectangle { x: parent.now; width: 14px; height: 14px; background: Look.field; }
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        function to-pointer() {
+                            root.go(round(max(0, min(1, (self.mouse-x - 7px) / max(1px, parent.room))) * (root.count - 1)));
+                        }
+                        pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { self.to-pointer(); } }
+                        moved => { self.to-pointer(); }
+                    }
+                }
+                if !root.confirming: Text { min-width: 92px; text: (root.at + 1) + " of " + root.count; font-family: Look.mono; font-size: 13px; color: Look.soft; horizontal-alignment: right; vertical-alignment: center; }
+                if !root.confirming: Chip { text: "Delete picture"; enabled: !root.busy; clicked => { if (root.playing) { root.play-or-pause(); } root.confirming = true; } }
+                if root.confirming: Text { text: "Delete this picture?"; font-weight: 600; color: Look.ink; vertical-alignment: center; horizontal-stretch: 1; }
+                if root.confirming: Chip { text: "Cancel"; clicked => { root.confirming = false; } }
+                if root.confirming: Chip { text: "Delete"; fill: Look.field; ring: white; text-color: white; clicked => { root.delete(); } }
+            }
+            if root.trouble != "": HorizontalLayout { padding-left: 24px; padding-right: 24px; padding-bottom: 14px; Text { text: root.trouble; color: Look.ink; wrap: word-wrap; } }
+        }
+    }
+}
+
+export component App inherits Window {
+    in-out property <int> tab;
+    in property <image> mark;
+    in property <image> window-icon;
+    in property <image> dial;
+    in property <string> total: "0m";
+    in property <string> caption: "focus time today";
+    in property <string> trouble;
+    in property <bool> tracking;
+    in property <[KindRow]> kinds;
+    in property <string> agents: "0m";
+    in property <string> day;
+    in property <bool> day-next;
+    in property <[SessionRow]> sessions;
+    in property <string> empty;
+    in property <string> week-total: "0m";
+    in property <string> week-caption;
+    in property <string> week;
+    in property <bool> week-next;
+    in property <[KindRow]> week-kinds;
+    in property <[Column]> columns;
+    in property <[ProjectRow]> projects;
+    in property <string> device;
+    in property <int> found;
+    in property <bool> fresh;
+    in property <string> week-empty;
+    in property <[ToolRow]> ai-tools;
+    in property <[ToolRow]> editors;
+    in property <bool> offline;
+    in property <bool> starting;
+    callback start-kairos;
+    in property <string> user;
+    in property <string> site;
+    in property <string> sign-in-note;
+    in property <[string]> folders;
+    in property <string> folder-trouble;
+    in property <bool> picking;
+    in property <bool> at-login;
+    in property <bool> at-login-known;
+    in property <string> at-login-trouble;
+    in property <string> version;
+    in property <string> version-note;
+    in property <string> copy-label;
+    in property <string> report;
+    in property <string> sign-out-trouble;
+    callback settings-opened;
+    callback add-folder;
+    callback remove-folder(int);
+    callback set-at-login(bool);
+    callback copy-report;
+    callback sign-in;
+    callback sign-out;
+    public function put-on-clipboard() { report.select-all(); report.copy(); }
+    in property <bool> has-frames;
+    in property <string> frames-day;
+    in property <bool> frames-prev;
+    in property <bool> frames-next;
+    in property <int> frames-count;
+    in property <string> frames-caption;
+    in property <int> frames-apps;
+    in property <int> frames-shared;
+    in property <string> frames-empty;
+    in property <string> frames-skipped;
+    in property <string> frames-trouble;
+    in property <bool> frames-busy;
+    in property <[FrameCell]> frame-cells;
+    in property <[FrameRun]> frame-runs;
+    in property <length> frame-width;
+    in property <length> frame-height;
+    in property <length> frames-height;
+    in property <int> picked-count;
+    in-out property <bool> confirming;
+    in property <[string]> frame-projects;
+    in-out property <int> chosen-project: -1;
+    private property <string> typed-project;
+    // How far the frames are scrolled, and the room they have.
+    out property <length> frames-top: -scroll.content-y - 62px;
+    out property <length> frames-width: root.width - 464px;
+    out property <length> frames-visible: scroll.visible-height;
+    in property <bool> viewing;
+    in property <bool> playing;
+    in property <string> viewer-title;
+    in property <[Fact]> viewer-facts;
+    in property <int> viewer-at;
+    in property <int> viewer-count;
+    in property <image> large;
+    out property <length> large-width: root.width - 48px;
+    out property <length> large-height: root.height - 152px;
+    callback frames-opened;
+    callback frames-moved;
+    callback step-frames(int);
+    callback flip-frame(int);
+    callback view-frame(int);
+    callback pick-all;
+    callback pick-none;
+    callback watch-day;
+    callback view-picked;
+    callback delete-picked;
+    callback put-in-project(int, string);
+    callback close-viewer;
+    callback viewer-sized;
+    callback play-or-pause;
+    callback step-picture(int);
+    callback go-to-picture(int);
+    callback delete-viewed;
+    public function scroll-to-top() { scroll.content-y = 0; }
+    changed frames-top => { root.frames-moved(); }
+    changed frames-width => { root.frames-moved(); }
+    changed frames-visible => { root.frames-moved(); }
+    changed large-width => { root.viewer-sized(); }
+    changed large-height => { root.viewer-sized(); }
+    changed tab => { scroll.content-y = 0; }
+    changed frames-height => { scroll.content-y = min(0px, max(scroll.content-y, scroll.visible-height - root.frames-height - 102px)); }
+    changed has-frames => { if (!root.has-frames && root.tab == 4) { root.close-viewer(); root.tab = 0; } }
+    callback hover(int);
+    callback step-day(int);
+    callback step-week(int);
+
+    title: "Kairos";
+    icon: root.window-icon;
+    preferred-width: 1120px;
+    preferred-height: 740px;
+    min-width: 860px;
+    min-height: 440px;
+    background: Look.paper;
+    default-font-family: "Funnel Sans";
+    default-font-size: 15px;
+
+    report := TextInput { visible: false; single-line: false; read-only: true; text: root.report; }
+    HorizontalLayout {
+        visible: !root.viewing;
+        Rectangle {
+            width: 384px;
+            background: Look.field;
+            // Only scrolls in a window lower than what is in here.
+            Flickable {
+                interactive: false;
+                content-width: self.width;
+                content-height: max(self.height, side.preferred-height);
+                side := VerticalLayout {
+                    padding: 32px; padding-top: 24px; padding-bottom: 24px;
+                    HorizontalLayout {
+                        height: 22px; spacing: 10px;
+                        VerticalLayout { alignment: center; Image { source: root.mark; width: 18px; height: 18px; } }
+                        Text { text: "Kairos"; font-family: Look.head; font-weight: 700; font-size: 19px; color: white; vertical-alignment: center; }
+                    }
+                    if root.tab == 0: VerticalLayout {
+                        padding-top: 24px;
+                        Rectangle {
+                            height: 300px;
+                            Image { width: 300px; height: 300px; source: root.dial; accessible-role: image; accessible-label: "The day as a pixel clock. Colored cells are focus time, by kind of work."; }
+                            for t in [{ s: "00", x: 0, y: -91 }, { s: "06", x: 91, y: 0 }, { s: "12", x: 0, y: 91 }, { s: "18", x: -91, y: 0 }]: Text {
+                                x: (parent.width - self.width) / 2 + t.x * 1px;
+                                y: (parent.height - self.height) / 2 + t.y * 1px;
+                                text: t.s; font-family: Look.mono; font-size: 12px; color: #8a82b8;
+                            }
+                            VerticalLayout {
+                                alignment: center; spacing: 4px;
+                                Text { text: root.total; color: white; font-family: Look.head; font-weight: 700; font-size: 40px; letter-spacing: -1px; horizontal-alignment: center; }
+                                Text { text: root.caption; color: #c9c4ea; font-size: 14px; horizontal-alignment: center; }
+                            }
+                        }
+                        Rectangle { height: 22px; }
+                        Kinds { kinds: root.kinds; }
+                        Rectangle { height: 10px; }
+                        Rectangle { height: 1px; background: #5a53bd; }
+                        HorizontalLayout {
+                            height: 44px; spacing: 11px;
+                            VerticalLayout { alignment: center; Rectangle { width: 11px; height: 4px; background: Look.agent; } }
+                            Text { text: "Agents ran"; font-size: 16px; color: #dcd9f8; vertical-alignment: center; horizontal-stretch: 1; }
+                            Text { text: root.agents; font-size: 16px; font-weight: 600; color: #dcd9f8; vertical-alignment: center; }
+                        }
+                        Rectangle { vertical-stretch: 1; }
+                        if root.trouble != "": Text { text: root.trouble; color: white; font-size: 15px; font-weight: 600; }
+                        if root.offline: Rectangle { height: 10px; }
+                        if root.offline: HorizontalLayout { alignment: start; Chip { text: root.starting ? "Starting…" : "Start"; enabled: !root.starting; fill: white; text-color: Look.field; clicked => { root.start-kairos(); } } }
+                    }
+                    if root.tab == 1: VerticalLayout {
+                        padding-top: 30px;
+                        Text { text: root.week-total; color: white; font-family: Look.head; font-weight: 700; font-size: 54px; letter-spacing: -1.5px; }
+                        Text { text: root.week-caption; color: Look.field-soft; font-size: 16px; }
+                        Rectangle { height: 22px; }
+                        HorizontalLayout {
+                            height: 256px; spacing: 10px;
+                            for c in root.columns: VerticalLayout {
+                                alignment: end; width: (320px - 60px) / 7; spacing: 2px;
+                                for cell in c.cells: Rectangle { height: 10px; background: cell; }
+                                if c.cells.length == 0: Rectangle { height: 3px; background: #6a63c9; }
+                                Text { height: 28px; min-width: 0px; text: c.label; horizontal-alignment: center; vertical-alignment: bottom; font-size: 13px; font-weight: c.now ? 600 : 400; color: c.now ? white : #c9c4ea; }
+                            }
+                        }
+                        Rectangle { height: 18px; }
+                        Kinds { kinds: root.week-kinds; }
+                        Rectangle { vertical-stretch: 1; }
+                    }
+                    if root.tab == 2: VerticalLayout {
+                        alignment: center;
+                        if root.found > 0: Text { text: root.found; color: white; font-family: Look.head; font-weight: 700; font-size: 150px; letter-spacing: -6px; }
+                        Text { text: root.found == 0 ? "No AI tools here yet" : root.found == 1 ? "tool found on this device" : "tools found on this device"; color: white; font-family: Look.head; font-weight: 600; font-size: 30px; wrap: word-wrap; }
+                        if root.fresh: Rectangle { height: 18px; }
+                        if root.fresh: Text { text: "Build like you normally do. Your first session shows up in a minute or so."; color: #dcd9f8; font-size: 16px; wrap: word-wrap; }
+                    }
+                    if root.tab == 3: VerticalLayout {
+                        alignment: center; spacing: 14px;
+                        VerticalLayout {
+                            spacing: 4px;
+                            Text { text: root.user == "" ? "Not signed in" : root.user; color: white; font-family: Look.head; font-weight: 700; font-size: root.user == "" ? 44px : max(26px, min(64px, 540px / max(1, root.user.character-count))); letter-spacing: -1px; overflow: elide; }
+                            if root.user != "": Text { text: "signed in on this device"; color: white; font-family: Look.head; font-weight: 600; font-size: 24px; }
+                        }
+                        Text { text: root.user == "" ? "Sign in to send your time to the site." : "Your profile, projects and Hackatime are on the site."; color: #dcd9f8; font-size: 16px; wrap: word-wrap; }
+                        Rectangle { height: 2px; }
+                        HorizontalLayout {
+                            alignment: start;
+                            if root.user == "": Chip { text: "Sign in"; fill: white; text-color: Look.field; height: 44px; clicked => { root.sign-in(); } }
+                            if root.site != "": Chip { text: "Open settings on the site"; fill: white; text-color: Look.field; height: 44px; clicked => { Platform.open-url(root.site); } }
+                        }
+                        if root.sign-in-note != "" && root.user == "": Text { text: root.sign-in-note; color: white; font-weight: 600; wrap: word-wrap; }
+                    }
+                    if root.tab == 4 && root.picked-count == 0: VerticalLayout {
+                        padding-top: 30px;
+                        if root.frames-day != "": Text { text: root.frames-count; color: white; font-family: Look.head; font-weight: 700; font-size: 54px; letter-spacing: -1.5px; }
+                        if root.frames-day != "": Text { text: root.frames-caption; color: Look.field-soft; font-size: 16px; }
+                        if root.frames-count > 0: VerticalLayout {
+                            padding-top: 18px;
+                            for r in [{ name: "Apps", n: root.frames-apps }, { name: "Shared", n: root.frames-shared }]: HorizontalLayout {
+                                height: 32px;
+                                Text { text: r.name; color: white; font-size: 16px; vertical-alignment: center; horizontal-stretch: 1; }
+                                Text { text: r.n; color: white; font-size: 16px; font-weight: 600; vertical-alignment: center; }
+                            }
+                        }
+                        if root.frames-day != "": Rectangle { height: 16px; }
+                        Text { text: "A picture of the app you make things in, every 30 seconds. They stay here unless you share the project."; color: #dcd9f8; font-size: 16px; wrap: word-wrap; }
+                        if root.frames-count > 0: HorizontalLayout {
+                            alignment: start; padding-top: 18px; spacing: 8px;
+                            Chip { text: "Watch the day"; fill: white; text-color: Look.field; height: 44px; clicked => { root.watch-day(); } }
+                            Chip { text: "Pick all"; fill: #524bb8; text-color: white; ring: white; height: 44px; clicked => { root.pick-all(); } }
+                        }
+                        Rectangle { vertical-stretch: 1; }
+                    }
+                    if root.tab == 4 && root.picked-count > 0: VerticalLayout {
+                        padding-top: 30px;
+                        Text { text: root.picked-count; color: white; font-family: Look.head; font-weight: 700; font-size: 54px; letter-spacing: -1.5px; }
+                        Text { text: root.picked-count == 1 ? "picture picked" : "pictures picked"; color: Look.field-soft; font-size: 16px; }
+                        Rectangle { height: 18px; }
+                        HorizontalLayout {
+                            alignment: start; spacing: 8px;
+                            if !root.confirming: Chip { text: "View"; fill: #524bb8; text-color: white; ring: white; clicked => { root.view-picked(); } }
+                            if !root.confirming: Chip { text: "Delete"; fill: #524bb8; text-color: white; ring: white; enabled: !root.frames-busy; clicked => { root.confirming = true; } }
+                            if !root.confirming: Chip { text: "Clear"; fill: #524bb8; text-color: white; ring: white; clicked => { root.pick-none(); } }
+                            if root.confirming: Text { text: "Delete " + root.picked-count + (root.picked-count == 1 ? " picture?" : " pictures?"); color: white; font-size: 16px; font-weight: 600; vertical-alignment: center; }
+                            if root.confirming: Rectangle { width: 6px; }
+                            if root.confirming: Chip { text: "Delete"; fill: white; text-color: Look.field; clicked => { root.delete-picked(); } }
+                            if root.confirming: Chip { text: "Cancel"; fill: #524bb8; text-color: white; ring: white; clicked => { root.confirming = false; } }
+                        }
+                        Rectangle { height: 26px; }
+                        project := Choice { options: root.frame-projects; chosen <=> root.chosen-project; enabled: !root.frames-busy; }
+                        if project.other: Rectangle { height: 8px; }
+                        if project.other: Field { hint: "Project name"; text <=> root.typed-project; init => { self.focus(); } accepted => { put-in.clicked(); } }
+                        Rectangle { height: 10px; }
+                        HorizontalLayout {
+                            alignment: start;
+                            put-in := Chip {
+                                text: "Put in project"; fill: white; text-color: Look.field; height: 44px;
+                                enabled: !root.frames-busy && project.chosen >= 0 && (!project.other || root.typed-project != "");
+                                clicked => { root.put-in-project(project.chosen, project.other ? root.typed-project : ""); root.typed-project = ""; }
+                            }
+                        }
+                        if root.frames-trouble != "": Rectangle { height: 12px; }
+                        if root.frames-trouble != "": Text { text: root.frames-trouble; color: white; font-weight: 600; wrap: word-wrap; }
+                        Rectangle { vertical-stretch: 1; }
+                    }
+                }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                height: 58px; padding-left: 28px; spacing: 4px; padding-top: 16px; padding-bottom: 8px;
+                Tab { text: "Today"; current: root.tab == 0; clicked => { root.tab = 0; } }
+                Tab { text: "Week"; current: root.tab == 1; clicked => { root.tab = 1; } }
+                if root.has-frames: Tab { text: "Frames"; current: root.tab == 4; clicked => { root.tab = 4; root.frames-opened(); } }
+                Tab { text: "This device"; current: root.tab == 2; clicked => { root.tab = 2; } }
+                Tab { text: "Settings"; current: root.tab == 3; clicked => { root.tab = 3; root.settings-opened(); } }
+                Rectangle { }
+            }
+            scroll := ScrollView {
+                vertical-stretch: 1;
+                content-width: self.visible-width;
+                VerticalLayout {
+                    alignment: start;
+                    padding: 40px; padding-top: 16px; padding-bottom: 24px;
+                    if root.tab == 0: VerticalLayout {
+                        Head { text: root.day; steps: true; has-next: root.day-next; unit: "day"; step(n) => { root.step-day(n); } }
+                        Rectangle { height: 8px; }
+                        for s[i] in root.sessions: SessionView { item: s; tracking: root.tracking; hover(on) => { root.hover(on ? i : -1); } }
+                        if root.sessions.length == 0: Text { height: 60px; text: root.empty; color: Look.soft; font-size: 16px; vertical-alignment: center; }
+                    }
+                    if root.tab == 1: VerticalLayout {
+                        Head { text: root.week; steps: true; has-next: root.week-next; unit: "week"; step(n) => { root.step-week(n); } }
+                        Rectangle { height: 16px; }
+                        VerticalLayout {
+                            spacing: 10px;
+                            for p in root.projects: Rectangle {
+                                background: Look.card;
+                                VerticalLayout {
+                                    padding: 20px; spacing: 16px;
+                                    HorizontalLayout {
+                                        spacing: 28px;
+                                        VerticalLayout {
+                                            horizontal-stretch: 1; alignment: center; spacing: 4px;
+                                            Text { text: p.name; font-size: 17px; font-weight: 600; color: Look.ink; overflow: elide; }
+                                            if p.tools != "": Text { text: p.tools; font-size: 14px; color: Look.soft; overflow: elide; }
+                                        }
+                                        HorizontalLayout {
+                                            height: 39px; spacing: 4px;
+                                            for d in p.days: VerticalLayout {
+                                                width: 12px; alignment: end;
+                                                Rectangle { height: d <= 0 ? 0px : max(3px, 38px * d); background: Look.field; }
+                                                Rectangle { height: 1px; background: Look.line; }
+                                            }
+                                        }
+                                        Text { width: 92px; text: p.total; font-family: Look.head; font-weight: 600; font-size: 20px; color: Look.ink; horizontal-alignment: right; vertical-alignment: center; }
+                                    }
+                                    Stack { parts: p.parts; }
+                                }
+                            }
+                        }
+                        if root.projects.length == 0: Text { height: 60px; text: root.week-empty; color: Look.soft; font-size: 16px; vertical-alignment: center; }
+                    }
+                    if root.tab == 2: VerticalLayout {
+                        Head { text: root.device; }
+                        Rectangle { height: 14px; }
+                        if root.ai-tools.length > 0: ToolList { title: "AI tools"; tools: root.ai-tools; }
+                        if root.editors.length > 0: Rectangle { height: 18px; }
+                        if root.editors.length > 0: ToolList { title: "Editors"; tools: root.editors; }
+                        Text { height: 60px; text: root.found == 0 ? "Install one and Kairos picks it up on its own." : "Install another tool later and Kairos picks it up on its own."; color: Look.soft; font-size: 14px; vertical-alignment: center; }
+                    }
+                    if root.tab == 3: VerticalLayout {
+                        Head { text: "Settings"; }
+                        Rectangle { height: 14px; }
+                        VerticalLayout {
+                            spacing: 2px;
+                            Title { text: "Folders Kairos skips"; }
+                            Text { height: 28px; text: "Time you spend in these folders isn't recorded."; color: Look.soft; font-size: 14px; }
+                            for f[i] in root.folders: Setting {
+                                name: f;
+                                Chip { text: "Remove"; label: "Remove " + f; clicked => { root.remove-folder(i); } }
+                            }
+                        }
+                        if root.folders.length > 0: Rectangle { height: 10px; }
+                        HorizontalLayout { alignment: start; Chip { text: "Add a folder"; fill: Look.card; enabled: !root.picking; clicked => { root.add-folder(); } } }
+                        if root.folder-trouble != "": Rectangle { height: 8px; }
+                        if root.folder-trouble != "": Text { text: root.folder-trouble; color: Look.ink; font-size: 14px; wrap: word-wrap; }
+                        Rectangle { height: 22px; }
+                        VerticalLayout {
+                            spacing: 2px;
+                            Title { text: "This device"; }
+                            if root.at-login-known: Setting {
+                                name: "Start when I log in"; trouble: root.at-login-trouble != "";
+                                note: root.at-login-trouble != "" ? root.at-login-trouble : root.at-login ? "" : "After a restart, open Kairos and press Start";
+                                VerticalLayout { alignment: center; Switch { label: "Start when I log in"; on: root.at-login; flip(on) => { root.set-at-login(on); } } }
+                            }
+                            Setting {
+                                name: "Kairos " + root.version; note: root.offline ? "Not running" : "Updates itself";
+                                if root.offline: Chip { text: root.starting ? "Starting…" : "Start"; enabled: !root.starting; clicked => { root.start-kairos(); } }
+                                if !root.offline: Text { text: root.version-note; font-size: 14px; color: Look.soft; vertical-alignment: center; }
+                            }
+                            Setting {
+                                name: "Something not working?"; note: "Copies a report for when you ask for help. It has your username, folder names and recent errors in it.";
+                                Chip { text: root.copy-label == "" ? "Copy report" : root.copy-label; enabled: root.copy-label == ""; clicked => { root.copy-report(); } }
+                            }
+                            if root.user != "": Setting {
+                                name: "Sign out"; trouble: root.sign-out-trouble != "";
+                                note: root.sign-out-trouble != "" ? root.sign-out-trouble : "Kairos keeps tracking on this device and sends it when you sign in to this account again";
+                                Chip { text: "Sign out"; clicked => { root.sign-out(); } }
+                            }
+                        }
+                    }
+                    if root.tab == 4: VerticalLayout {
+                        Head { text: root.frames-day == "" ? "Frames" : root.frames-day; steps: true; has-previous: root.frames-prev && !root.frames-busy; has-next: root.frames-next && !root.frames-busy; unit: "day"; step(n) => { root.step-frames(n); } }
+                        Rectangle { height: 14px; }
+                        if root.frames-skipped != "": Text { text: root.frames-skipped; color: Look.soft; font-size: 14px; wrap: word-wrap; }
+                        if root.frames-skipped != "": Rectangle { height: 14px; }
+                        if root.frames-empty != "": Text { text: root.frames-empty; color: Look.soft; font-size: 16px; wrap: word-wrap; }
+                        if root.frames-empty == "": Rectangle {
+                            height: root.frames-height;
+                            for r in root.frame-runs: Rectangle {
+                                visible: r.shown;
+                                x: 0; y: r.card-y; height: r.card-height;
+                                background: Look.card;
+                                VerticalLayout {
+                                    x: 20px; y: r.y - r.card-y + 14px; width: parent.width - 40px; alignment: start; spacing: 3px;
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        Text { text: r.app; font-size: 17px; font-weight: 600; color: Look.ink; }
+                                        Text { text: r.project; font-size: 14px; color: Look.soft; vertical-alignment: bottom; overflow: elide; horizontal-stretch: 1; }
+                                        if r.shared: HorizontalLayout { horizontal-stretch: 0; spacing: 7px; Live { color: #2fbf9a; } Text { text: "Shared"; font-size: 14px; color: Look.ink; vertical-alignment: center; } }
+                                    }
+                                    Text { text: r.facts; font-size: 14px; color: Look.soft; }
+                                }
+                            }
+                            for f in root.frame-cells: FrameTile {
+                                visible: f.shown;
+                                x: f.x; y: f.y; width: root.frame-width; height: root.frame-height + 25px;
+                                item: f; picture-height: root.frame-height; picking: root.picked-count > 0;
+                                flip => { root.flip-frame(f.id); }
+                                view => { root.view-frame(f.id); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if root.viewing: Viewer {
+        title: root.viewer-title; facts: root.viewer-facts;
+        large: root.large; large-width: root.large-width; large-height: root.large-height;
+        at: root.viewer-at; count: root.viewer-count; playing: root.playing;
+        busy: root.frames-busy; trouble: root.frames-trouble;
+        confirming <=> root.confirming;
+        close => { root.close-viewer(); }
+        step(n) => { root.step-picture(n); }
+        go(n) => { root.go-to-picture(n); }
+        play-or-pause => { root.play-or-pause(); }
+        delete => { root.delete-viewed(); }
+    }
+}
