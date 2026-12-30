@@ -3,51 +3,117 @@ on:
   push:
     branches: [frames-gnome]
   workflow_dispatch:
+    inputs:
+      artifact_run_id:
+        description: Reuse kairosd-test artifact from a prior run ID (skips Rust rebuild)
+        required: false
+        type: string
+
+concurrency:
+  group: frames-gnome-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   unit-and-build:
+    if: ${{ inputs.artifact_run_id == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            . -> target-el9
       - name: unit tests
         run: cargo test --locked -p kairos-core -p kairos-agent
-      - name: build desktop test binary
+      - name: build glibc-2.34 desktop test binary in rockylinux:9
         run: |
           set -euo pipefail
-          bin=$(cargo --color never test --locked -p kairos-agent --no-run 2>&1 | sed -n 's/^ *Executable unittests src\/main.rs (\(.*\))$/\1/p')
-          test -x "$bin"
-          cp "$bin" kairosd-test
+          RH="${RUSTUP_HOME:-$HOME/.rustup}"
+          CH="${CARGO_HOME:-$HOME/.cargo}"
+          UID_GID="$(id -u):$(id -g)"
+          docker run --rm \
+            -v "$PWD:/work" \
+            -v "$RH:$RH:ro" \
+            -v "$CH:$CH" \
+            -e "HOME=$HOME" \
+            -e "CARGO_HOME=$CH" \
+            -e "RUSTUP_HOME=$RH" \
+            -e "UID_GID=$UID_GID" \
+            -e "PATH=$CH/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+            -w /work \
+            rockylinux:9 bash -lc '
+              set -euo pipefail
+              trap "chown -R \"$UID_GID\" /work/target-el9 /work/kairosd-test \"$CARGO_HOME\" 2>/dev/null || true" EXIT
+              dnf install -y -q --setopt=install_weak_deps=False gcc
+              bin=$(cargo --color never test --locked -p kairos-agent --no-run --target-dir target-el9 2>&1 | sed -n "s/^ *Executable unittests src\/main.rs (\(.*\))\$/\1/p")
+              test -x "$bin"
+              cp "$bin" /work/kairosd-test
+              chmod +x /work/kairosd-test
+            '
+          echo "max GLIBC symbol required:"
+          objdump -T kairosd-test | grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sort -Vu | tail -5
       - uses: actions/upload-artifact@v4
         with:
           name: kairosd-test
           path: kairosd-test
-          retention-days: 1
+          retention-days: 3
 
   gnome-real:
     needs: unit-and-build
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: ubuntu-26.04
+          - name: rockylinux-9-gnome40
+            image: rockylinux:9
+            family: rpm
+          - name: ubuntu-22.04-gnome42
+            image: ubuntu:22.04
+            family: deb
+          - name: debian-12-gnome43
+            image: debian:12
+            family: deb
+          - name: ubuntu-24.04-gnome46
+            image: ubuntu:24.04
+            family: deb
+          - name: almalinux-10-gnome47
+            image: almalinux:10
+            family: rpm
+          - name: debian-13-gnome48
+            image: debian:13
+            family: deb
+          - name: fedora-43-gnome49
+            image: fedora:43
+            family: rpm
+          - name: ubuntu-26.04-gnome50
             image: ubuntu:26.04
-          - name: fedora-45
+            family: deb
+          - name: fedora-45-gnome51
             image: fedora:45
+            family: rpm
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - name: download kairosd-test from this run
+        if: ${{ inputs.artifact_run_id == '' }}
+        uses: actions/download-artifact@v4
         with:
           name: kairosd-test
-      - name: run headless GNOME capture tests in ${{ matrix.name }}
+      - name: download kairosd-test from prior run
+        if: ${{ inputs.artifact_run_id != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "${{ inputs.artifact_run_id }}" -R "$GITHUB_REPOSITORY" -n kairosd-test
+      - name: run headless GNOME tests in ${{ matrix.name }}
         run: |
           set -euo pipefail
           chmod +x kairosd-test tests/linux-desktops/gnome.sh tests/linux-desktops/gnome-window.py
-          if [[ "${{ matrix.name }}" == ubuntu-* ]]; then
+          if [ "${{ matrix.family }}" = "deb" ]; then
             docker run --rm --shm-size=1g \
               -v "$PWD:/repo" -v "$PWD/kairosd-test:/kairosd-test:ro" \
               "${{ matrix.image }}" bash -lc '
@@ -70,10 +136,10 @@ jobs:
               -v "$PWD:/repo" -v "$PWD/kairosd-test:/kairosd-test:ro" \
               "${{ matrix.image }}" bash -lc '
                 set -euo pipefail
-                dnf install -y -q \
+                dnf install -y -q --setopt=install_weak_deps=False \
                   gnome-shell dbus-daemon dbus-tools dconf gsettings-desktop-schemas \
                   python3 python3-gobject gtk3 xorg-x11-server-Xwayland mesa-dri-drivers \
-                  dejavu-sans-fonts procps-ng
+                  procps-ng
                 mkdir -p /run/dbus
                 dbus-daemon --system --fork
                 rm -rf /run/systemd/seats

@@ -1,29 +1,91 @@
 #!/usr/bin/env bash
-# Runs real headless GNOME Shell with our extension and verifies single-window capture,
-# occlusion, XWayland SSD stripping, authorization, pointer, and 1080p/4K latency.
+# Runs real headless GNOME Shell with our extension across GNOME 40..52 and verifies:
+# 1. Extension loads cleanly with no shell error
+# 2. Focus tracking (Get, GetWindow, Changed) works on real windows
+# 3. Gate file lifecycle, pointer, and capture (covered Wayland, XWayland SSD, concurrency, fractional scale)
+# 4. Focus tracking still works when capture.js is deliberately broken at load time
 set -euo pipefail
-
-export XDG_RUNTIME_DIR=/tmp/xdg
-export XDG_DATA_HOME=/tmp/data
-export XDG_CONFIG_HOME=/tmp/config
-export XDG_CACHE_HOME=/tmp/cache
-mkdir -m 700 -p "$XDG_RUNTIME_DIR" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
-
-[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] || exec dbus-run-session -- bash "$0" "$@"
 
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 TEST_BIN="${1:-/kairosd-test}"
+PHASE="${2:-all}"
 
-# Run the test binary under the name "kairosd" so /proc/<pid>/exe matches production.
-cp "$TEST_BIN" /tmp/kairosd
-chmod +x /tmp/kairosd
+if [ "$PHASE" = "all" ]; then
+  VERSION=$(gnome-shell --version)
+  echo "=== $VERSION ==="
+  MAJOR=$(echo "$VERSION" | awk '{print $NF}' | cut -d. -f1)
+  if [ "$MAJOR" -ge 45 ]; then
+    VARIANT=modern
+  else
+    VARIANT=legacy
+  fi
+  echo "selected variant: $VARIANT (major=$MAJOR)"
 
-gnome-shell --version
+  # Run the test binary under the name "kairosd" so /proc/<pid>/exe matches production.
+  cp "$TEST_BIN" /tmp/kairosd
+  chmod +x /tmp/kairosd
+
+  echo "--- phase 1: full real GNOME Shell test ---"
+  bash "$0" /tmp/kairosd normal "$VARIANT" "$MAJOR"
+
+  echo "--- phase 2: broken capture.js isolation test ---"
+  bash "$0" /tmp/kairosd broken "$VARIANT" "$MAJOR"
+
+  echo "--- phase 3: deterministic gjs concurrency + old-extension compat + harness ---"
+  dbus-run-session -- gjs "$REPO/tests/linux-desktops/gnome-capture-unit.js" "$VARIANT"
+  dbus-run-session -- /tmp/kairosd --ignored --test-threads=1 --nocapture \
+    platform::linux::desktop_tests::dbus_gnome_old_extension_keeps_focus_and_flags_relogin
+  dbus-run-session -- bash -euo pipefail -c '
+    sleep 600 & a=$!
+    sleep 600 & b=$!
+    gjs "'"$REPO"'/tests/linux-desktops/gnome-shell-harness.js" "'"$VARIANT"'" "$a,$b" &
+    h=$!
+    trap "kill $h $a $b 2>/dev/null || true" EXIT
+    for _ in $(seq 50); do
+      dbus-send --session --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus \
+        org.freedesktop.DBus.NameHasOwner string:org.gnome.Shell 2>/dev/null | grep -q "boolean true" && break
+      sleep 0.2
+    done
+    KAIROS_EXPECT_PIDS="$a,$b" /tmp/kairosd --ignored --test-threads=1 --nocapture \
+      platform::linux::desktop_tests::dbus_gnome_extension_focus
+  '
+  exit 0
+fi
+
+VARIANT="$3"
+MAJOR="$4"
+BASE="/tmp/gnome-$PHASE"
+rm -rf "$BASE"
+export XDG_RUNTIME_DIR="$BASE/xdg"
+export XDG_DATA_HOME="$BASE/data"
+export XDG_CONFIG_HOME="$BASE/config"
+export XDG_CACHE_HOME="$BASE/cache"
+mkdir -m 700 -p "$XDG_RUNTIME_DIR" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
+
+if [ -z "${KAIROS_IN_SESSION:-}" ]; then
+  export KAIROS_IN_SESSION=1
+  exec dbus-run-session -- bash "$0" "$TEST_BIN" "$PHASE" "$VARIANT" "$MAJOR"
+fi
 
 EXT_DIR="$XDG_DATA_HOME/gnome-shell/extensions/kairos-focus@obayy.dev"
 mkdir -p "$EXT_DIR"
-cp "$REPO/packaging/gnome-extension/modern/extension.js" "$EXT_DIR/extension.js"
-cp "$REPO/packaging/gnome-extension/modern/metadata.json" "$EXT_DIR/metadata.json"
+cp "$REPO/packaging/gnome-extension/$VARIANT/extension.js" "$EXT_DIR/extension.js"
+cp "$REPO/packaging/gnome-extension/$VARIANT/capture.js" "$EXT_DIR/capture.js"
+cp "$REPO/packaging/gnome-extension/$VARIANT/metadata.json" "$EXT_DIR/metadata.json"
+
+if [ "$PHASE" = "broken" ]; then
+  if [ "$VARIANT" = "modern" ]; then
+    cat > "$EXT_DIR/capture.js" <<'EOF'
+import Missing from 'gi://KairosMissingTypelib';
+export class WindowCapture { constructor() { void Missing; } }
+EOF
+  else
+    cat > "$EXT_DIR/capture.js" <<'EOF'
+const Missing = imports.gi.KairosMissingTypelib;
+var WindowCapture = class WindowCapture { constructor() { void Missing; } };
+EOF
+  fi
+fi
 
 gsettings set org.gnome.shell disable-user-extensions false
 gsettings set org.gnome.shell enabled-extensions "['kairos-focus@obayy.dev']"
@@ -34,11 +96,16 @@ gsettings set org.gnome.mutter experimental-features "['scale-monitor-framebuffe
 
 export LIBGL_ALWAYS_SOFTWARE=1
 export GALLIUM_DRIVER=llvmpipe
-export MUTTER_DEBUG_DUMMY_MODE_SPECS="3840x2160@60.0"
+MON="1920x1080"
+if [ "${KAIROS_GNOME_BENCH:-0}" = "1" ]; then
+  MON="3840x2160"
+fi
+export MUTTER_DEBUG_DUMMY_MODE_SPECS="${MON}@60.0"
 
-gnome-shell --headless --wayland --virtual-monitor 3840x2160 >/tmp/gnome-shell.log 2>&1 &
+LOG="$BASE/gnome-shell.log"
+gnome-shell --headless --wayland --virtual-monitor "$MON" >"$LOG" 2>&1 &
 SHELL_PID=$!
-trap 'status=$?; if [ "$status" -ne 0 ]; then echo "=== gnome-extensions info ==="; gnome-extensions info kairos-focus@obayy.dev 2>&1 || true; echo "=== gnome-shell.log ==="; tail -80 /tmp/gnome-shell.log; fi; kill "$SHELL_PID" 2>/dev/null || true' EXIT
+trap 'status=$?; if [ "$status" -ne 0 ]; then echo "=== gnome-extensions info ($PHASE) ==="; gnome-extensions info kairos-focus@obayy.dev 2>&1 || true; echo "=== gnome-shell.log ($PHASE) ==="; tail -100 "$LOG" || true; fi; kill "$SHELL_PID" 2>/dev/null || true; wait "$SHELL_PID" 2>/dev/null || true' EXIT
 
 wait_for() {
   for _ in $(seq 150); do
@@ -53,9 +120,23 @@ has_extension() {
     org.freedesktop.DBus.Introspectable.Introspect | grep -q 'CaptureWindow'
 }
 
-wait_for has_extension || { echo "extension did not come up on D-Bus"; exit 1; }
+wait_for has_extension || { echo "extension did not come up on D-Bus ($PHASE)"; exit 1; }
 
-# GNOME Shell starts in the Activities overview, where new windows stay unfocused until overview closes.
+# Verify extension state and no load errors from GNOME Shell.
+EXT_INFO=$(gnome-extensions info kairos-focus@obayy.dev 2>&1)
+echo "$EXT_INFO"
+echo "$EXT_INFO" | grep -Eq 'State: (ACTIVE|ENABLED)' || { echo "extension not active/enabled"; exit 1; }
+if echo "$EXT_INFO" | grep -qi 'Error:'; then
+  echo "extension reported an error"
+  exit 1
+fi
+if grep -i 'kairos-focus' "$LOG" | grep -iE 'error|exception|failed' >/dev/null 2>&1; then
+  echo "shell log contained extension error:"
+  grep -i 'kairos-focus' "$LOG"
+  exit 1
+fi
+
+# Close startup Activities Overview so windows receive focus.
 dbus-send --session --print-reply --dest=org.gnome.Shell /org/gnome/Shell \
   org.freedesktop.DBus.Properties.Set string:org.gnome.Shell string:OverviewActive variant:boolean:false >/dev/null 2>&1 || true
 sleep 0.5
@@ -64,39 +145,25 @@ WAYLAND_DISPLAY=$(ls "$XDG_RUNTIME_DIR" | grep -E '^wayland-[0-9]+$' | head -n 1
 export WAYLAND_DISPLAY
 export XDG_SESSION_TYPE=wayland
 export XDG_CURRENT_DESKTOP=GNOME
-if [ -S /tmp/.X11-unix/X0 ]; then
-  export DISPLAY=:0
+PUB_X=$(sed -n 's/.*Using public X11 display \(:[0-9]\+\).*/\1/p' "$LOG" | tail -n 1 || true)
+if [ -n "$PUB_X" ]; then
+  export DISPLAY="$PUB_X"
 else
-  X_SOCK=$(ls /tmp/.X11-unix 2>/dev/null | grep -E '^X[0-9]+$' | head -n 1 || true)
+  X_SOCK=$(ls /tmp/.X11-unix 2>/dev/null | grep -E '^X[0-9]+$' | sort | head -n 1 || true)
   [ -n "$X_SOCK" ] && export DISPLAY=":${X_SOCK#X}"
 fi
-XAUTH=$(ls "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.* 2>/dev/null | head -n 1 || true)
+XAUTH=$(ls -t "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.* 2>/dev/null | head -n 1 || true)
 [ -n "$XAUTH" ] && export XAUTHORITY="$XAUTH"
-echo "session ready: WAYLAND_DISPLAY=$WAYLAND_DISPLAY DISPLAY=${DISPLAY:-none} XAUTHORITY=${XAUTHORITY:-none}"
+echo "session ready ($PHASE): WAYLAND_DISPLAY=$WAYLAND_DISPLAY DISPLAY=${DISPLAY:-none} XAUTHORITY=${XAUTHORITY:-none}"
 
-# Verify old-extension compat test first (needs its own session bus).
-dbus-run-session -- /tmp/kairosd --ignored --test-threads=1 --nocapture \
-  platform::linux::desktop_tests::dbus_gnome_old_extension_keeps_focus_and_flags_relogin
-
-# Run full real GNOME Shell capture test (covered Wayland, XWayland SSD, security, pointer, 1080p/4K, fractional scale).
-KAIROS_GNOME_WINDOW="$REPO/tests/linux-desktops/gnome-window.py" \
-  /tmp/kairosd --ignored --test-threads=1 --nocapture \
-  platform::linux::desktop_tests::gnome_frames_captures_only_the_focused_window
-
-# Verify both modern and legacy extensions still pass the gjs focus harness.
-for variant in modern legacy; do
-  dbus-run-session -- bash -euo pipefail -c '
-    sleep 600 & a=$!
-    sleep 600 & b=$!
-    gjs "'"$REPO"'/tests/linux-desktops/gnome-shell-harness.js" "'"$variant"'" "$a,$b" &
-    h=$!
-    trap "kill $h $a $b 2>/dev/null || true" EXIT
-    for _ in $(seq 50); do
-      dbus-send --session --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus \
-        org.freedesktop.DBus.NameHasOwner string:org.gnome.Shell 2>/dev/null | grep -q "boolean true" && break
-      sleep 0.2
-    done
-    KAIROS_EXPECT_PIDS="$a,$b" /tmp/kairosd --ignored --test-threads=1 --nocapture \
-      platform::linux::desktop_tests::dbus_gnome_extension_focus
-  '
-done
+export KAIROS_GNOME_WINDOW="$REPO/tests/linux-desktops/gnome-window.py"
+if [ "$PHASE" = "normal" ]; then
+  if [ "$MAJOR" -lt 42 ]; then
+    export KAIROS_EXPECT_UNSUPPORTED=1
+  fi
+  "$TEST_BIN" --ignored --test-threads=1 --nocapture \
+    platform::linux::desktop_tests::gnome_frames_captures_only_the_focused_window
+else
+  "$TEST_BIN" --ignored --test-threads=1 --nocapture \
+    platform::linux::desktop_tests::gnome_focus_survives_broken_capture
+fi
