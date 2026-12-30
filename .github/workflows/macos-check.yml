@@ -48,13 +48,13 @@ jobs:
           cargo test -p kairos-agent --locked -- --ignored --nocapture --test-threads=1 --skip macos_capture_reports_denied_without_permission
       - name: release-build capture timing and LaunchAgent denied-permission test
         if: ${{ !cancelled() }}
-        timeout-minutes: 6
+        timeout-minutes: 8
         env:
           OUT: ${{ runner.temp }}/frames-out
         run: |
           set -eu
           mkdir -p "$OUT"
-          cargo test --release -p kairos-agent --locked macos_capture_takes_the_window_in_front_and_nothing_else -- --ignored --nocapture --exact
+          cargo test --release -p kairos-agent --locked platform::macos::capture::tests::macos_capture_takes_the_window_in_front_and_nothing_else -- --ignored --nocapture --exact
           test_bin=$(cargo test -p kairos-agent --locked --no-run --message-format=json | jq -r 'select(.target.name == "kairosd" and .executable != null) | .executable' | tail -1)
           open -a TextEdit
           sleep 2
@@ -68,7 +68,7 @@ jobs:
             <key>Label</key><string>dev.obayy.kairos.denied</string>
             <key>ProgramArguments</key><array>
               <string>$test_bin</string>
-              <string>macos_capture_reports_denied_without_permission</string>
+              <string>platform::macos::capture::tests::macos_capture_reports_denied_without_permission</string>
               <string>--ignored</string>
               <string>--exact</string>
               <string>--nocapture</string>
@@ -90,82 +90,6 @@ jobs:
           cat "$OUT/denied-test.stdout" "$OUT/denied-test.stderr" 2>/dev/null || true
           grep -q 'test result: ok. 1 passed' "$OUT/denied-test.stdout"
           screencapture -x "$OUT/after-denied-test-no-dialog.png" || true
-      - name: macOS Screen Recording permission dialog (Kairos.app vs kairosd)
-        if: ${{ !cancelled() }}
-        timeout-minutes: 3
-        env:
-          OUT: ${{ runner.temp }}/frames-out
-        run: |
-          set -eu
-          mkdir -p "$OUT"
-          cat > "$RUNNER_TEMP/probe.swift" <<'EOF'
-          import AppKit
-          import CoreGraphics
-          import ScreenCaptureKit
-
-          let mode = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "check"
-          let outPath = CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : ""
-          var lines: [String] = []
-          func log(_ s: String) {
-              lines.append(s)
-              print(s)
-              fflush(stdout)
-          }
-
-          let preBefore = CGPreflightScreenCaptureAccess()
-          log("mode=\(mode) bundleId=\(Bundle.main.bundleIdentifier ?? "nil") exe=\(CommandLine.arguments[0]) preflight_before=\(preBefore)")
-
-          if mode == "request" || mode == "sck" {
-              let req = CGRequestScreenCaptureAccess()
-              log("CGRequestScreenCaptureAccess=\(req) preflight_after_req=\(CGPreflightScreenCaptureAccess())")
-          }
-          if mode == "sck" || mode == "sck-only" {
-              let sem = DispatchSemaphore(value: 0)
-              SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly: true) { content, error in
-                  if let err = error as NSError? {
-                      log("SCShareableContent error: domain=\(err.domain) code=\(err.code) desc=\(err.localizedDescription)")
-                  } else if let c = content {
-                      log("SCShareableContent ok: windows=\(c.windows.count)")
-                  }
-                  sem.signal()
-              }
-              _ = sem.wait(timeout: .now() + 8)
-          }
-          if !outPath.isEmpty {
-              try? lines.joined(separator: "\n").write(toFile: outPath, atomically: true, encoding: .utf8)
-          }
-          if mode == "request" || mode == "sck" {
-              Thread.sleep(forTimeInterval: 5)
-          }
-          EOF
-          swiftc "$RUNNER_TEMP/probe.swift" -o "$RUNNER_TEMP/kairosd" -framework AppKit -framework CoreGraphics -framework ScreenCaptureKit
-
-          echo "=== Fresh .app bundle (Kairos.app shape) — run first so its dialog is unobstructed ==="
-          app="$RUNNER_TEMP/Kairos.app"
-          rm -rf "$app"
-          mkdir -p "$app/Contents/MacOS"
-          cp "$RUNNER_TEMP/kairosd" "$app/Contents/MacOS/kairos-app"
-          cat > "$app/Contents/Info.plist" <<PLIST
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>CFBundleIdentifier</key><string>dev.obayy.kairos.app.probe</string>
-            <key>CFBundleName</key><string>Kairos</string>
-            <key>CFBundleDisplayName</key><string>Kairos</string>
-            <key>CFBundleExecutable</key><string>kairos-app</string>
-            <key>CFBundlePackageType</key><string>APPL</string>
-            <key>LSMinimumSystemVersion</key><string>12.0</string>
-          </dict>
-          </plist>
-          PLIST
-          codesign --force --sign - --identifier dev.obayy.kairos.app.probe "$app"
-          open -n "$app" --args sck "$OUT/probe-app.txt"
-          sleep 3
-          screencapture -x "$OUT/dialog-app.png" || true
-          sleep 4
-          cat "$OUT/probe-app.txt" 2>/dev/null || true
-          ls -la "$OUT"
       - name: kairosd records focus and presence
         if: ${{ !cancelled() }}
         timeout-minutes: 2
