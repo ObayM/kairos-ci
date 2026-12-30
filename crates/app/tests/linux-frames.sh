@@ -19,7 +19,9 @@ eval "$(dbus-launch --sh-syntax)"; xfwm4 --compositor=off > /dev/null 2>&1 & sle
 bin="${RUNNER_TEMP:-/tmp}/frames-bin"; mkdir -p "$bin"; cp bin/* "$bin/"; "$bin/kairosd" 2> shots/kairosd-frames.log & d=$!; sleep 2; "$bin/kairos-app" & app=$!; sleep 3
 w=$(xdotool search --onlyvisible --name "^Kairos$" | tail -1); xdotool windowsize $w 1120 740; sleep .5
 first=$(kept nth 0) second=$(kept nth 1) third=$(kept nth 2) fourth=$(kept nth 3) fifth=$(kept nth 4) all=$(kept pictures)
-click 494 34; shot week; click 660 34; shot device
+click 494 34; shot week; click 660 34; shot device-empty; click 494 34
+mkdir -p ~/.claude/projects/platformer ~/.codex/sessions/2026 ~/.vscode/extensions/wakatime.vscode-wakatime-25.0.0
+touch ~/.claude/projects/platformer/a.jsonl; touch -d "2 days ago" ~/.codex/sessions/2026/a.jsonl; click 660 34 1.5; shot device
 click 570 34 1.5; shot frames
 click 540 250; shot frames-picked; click 128 200; shot frames-sure; click 290 200; is "nothing goes before it is sure" "$(kept pictures)" $all
 click 128 200; click 211 200 1.5
