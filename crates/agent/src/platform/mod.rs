@@ -20,7 +20,7 @@ mod windows_capture;
 
 #[cfg(target_os = "linux")]
 #[allow(unused_imports)]
-pub use linux::{capture, classify, godot_holds, pointer, pointer_every, process_cwd, spawn};
+pub use linux::{capture, classify, frames_needs_relogin, godot_holds, pointer, pointer_every, process_cwd, set_frames_enabled, spawn};
 #[cfg(target_os = "macos")]
 #[allow(unused_imports)]
 pub use macos::{classify, godot_holds, process_cwd, spawn};
@@ -35,6 +35,14 @@ pub fn wsl_processes() -> Vec<crate::wsl::Process> {
 pub(crate) use windows::idle_ms;
 #[cfg(windows)]
 pub use windows_capture::{capture, pointer, pointer_every};
+
+#[cfg(not(target_os = "linux"))]
+pub fn set_frames_enabled(_on: bool) {}
+
+#[cfg(not(target_os = "linux"))]
+pub fn frames_needs_relogin() -> bool {
+    false
+}
 
 /// A picture of the window in front for frames, None when `window` of `pid` is no longer in front.
 #[cfg(target_os = "macos")]

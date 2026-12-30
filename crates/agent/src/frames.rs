@@ -359,15 +359,19 @@ fn set(dir: &Path, settings: Option<Settings>) {
     if let Err(e) = stored {
         diag!("kairosd: could not save {SETTINGS_FILE}: {e}");
     }
+    let enabled = settings.is_some();
     *SHARE.lock().unwrap_or_else(|e| e.into_inner()) = settings.as_ref().map(|s| s.share.clone()).unwrap_or_default();
     *APPS_ON.lock().unwrap_or_else(|e| e.into_inner()) = settings.map(|s| s.apps);
+    platform::set_frames_enabled(enabled);
 }
 
 /// Picks up whether frames were on when kairosd last ran.
 pub fn init(dir: &Path) {
     let settings = fs::read_to_string(settings_file(dir)).ok().and_then(|s| serde_json::from_str::<Settings>(&s).ok());
+    let enabled = settings.is_some();
     *SHARE.lock().unwrap_or_else(|e| e.into_inner()) = settings.as_ref().map(|s| s.share.clone()).unwrap_or_default();
     *APPS_ON.lock().unwrap_or_else(|e| e.into_inner()) = settings.map(|s| clean(s.apps));
+    platform::set_frames_enabled(enabled);
 }
 
 #[derive(Deserialize)]

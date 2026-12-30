@@ -506,6 +506,7 @@ fn status(ctx: &Ctx, from_extension: bool) -> Resp {
     let Ok(mut status) = ctx.status.read().map(|s| s.clone()) else {
         return Resp::error(500, "status unavailable");
     };
+    status.frames_needs_relogin = platform::frames_needs_relogin();
     // Any installed extension can call us, and whoever approves a pairing code owns the device's
     // uploads, so the code is only shown to the CLI and the tray. Nor do they need the names of servers.
     if from_extension {
