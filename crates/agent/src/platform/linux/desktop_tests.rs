@@ -679,8 +679,11 @@ fn gnome_frames_captures_only_the_focused_window() {
             last = Some(got);
         }
         let got = last.unwrap();
-        println!("bench {label} ({w}x{h}) -> {}x{}, total={total_times:?}, max_shell_stall={stall_times:?}", got.w, got.h);
+        let total_b = got.rgb.len() / 3;
+        let match_b = got.rgb.chunks_exact(3).filter(|p| p[0] < 80 && p[1] > 120 && p[2] > 180).count();
+        println!("bench {label} ({w}x{h}) -> {}x{}, match={match_b}/{total_b}, total={total_times:?}, max_shell_stall={stall_times:?}", got.w, got.h);
         assert!(got.w <= crate::frames::MAX_W);
+        assert!(match_b * 100 / total_b >= 95, "{label} color mismatch: {match_b}/{total_b}");
         drop(win);
     }
 

@@ -312,8 +312,9 @@ class KairosFocus {
             pipeline.set_layer_texture(0, texture);
             pipeline.set_layer_filters(0, Cogl.PipelineFilter.LINEAR, Cogl.PipelineFilter.LINEAR);
             fb.clear4f(Cogl.BufferBit.COLOR, 0, 0, 0, 0);
-            fb.orthographic(0, 0, tw, th, 0, 1);
+            fb.orthographic(0, 0, tw, th, -1, 1);
             fb.draw_textured_rectangle(pipeline, 0, 0, tw, th, 0, 0, 1, 1);
+            fb.flush();
             return dst;
         } catch {
             return texture;
