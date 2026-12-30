@@ -13,7 +13,17 @@ def main():
     r = int(sys.argv[4])
     g = int(sys.argv[5])
     b = int(sys.argv[6])
-    flags = set(sys.argv[7:])
+    rest = sys.argv[7:]
+    flags = set()
+    ready_file = None
+    i = 0
+    while i < len(rest):
+        if rest[i] == "--ready" and i + 1 < len(rest):
+            ready_file = rest[i + 1]
+            i += 2
+        else:
+            flags.add(rest[i])
+            i += 1
 
     wtype = Gtk.WindowType.POPUP if "--popup" in flags else Gtk.WindowType.TOPLEVEL
     win = Gtk.Window(type=wtype)
@@ -40,6 +50,17 @@ def main():
     box.get_style_context().add_class("fill")
     box.set_size_request(width, height)
     win.add(box)
+
+    wrote = [False]
+    if ready_file:
+        def on_map(_w, _e=None):
+            if not wrote[0]:
+                wrote[0] = True
+                with open(ready_file, "w") as f:
+                    f.write("mapped\n")
+            return False
+        win.connect("map-event", on_map)
+
     win.connect("destroy", Gtk.main_quit)
     win.show_all()
     if "--popup" not in flags:

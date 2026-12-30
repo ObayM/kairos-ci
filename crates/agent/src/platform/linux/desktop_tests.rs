@@ -563,8 +563,21 @@ fn gnome_frames_captures_only_the_focused_window() {
     assert_ne!(fg.window, 0);
     std::thread::sleep(Duration::from_millis(600));
 
-    let _red_cover = spawn_win("x11", &["kairos-red-cover", "1920", "1080", "230", "20", "20", "--popup"]);
-    std::thread::sleep(Duration::from_millis(600));
+    let cover_ready = std::env::temp_dir().join(format!("kairos-cover-ready-{}", std::process::id()));
+    let _ = std::fs::remove_file(&cover_ready);
+    let mut red_cover = spawn_win(
+        "x11",
+        &["kairos-red-cover", "3840", "2160", "230", "20", "20", "--popup", "--ready", cover_ready.to_str().unwrap()],
+    );
+    let wait_cover = Instant::now() + WAIT;
+    while !cover_ready.exists() {
+        assert_eq!(red_cover.0.try_wait().unwrap(), None, "covering red overlay exited prematurely");
+        assert!(Instant::now() < wait_cover, "covering red overlay never mapped");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let _ = std::fs::remove_file(&cover_ready);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(red_cover.0.try_wait().unwrap(), None, "covering red overlay is not running");
 
     // Frames off must refuse to capture.
     gnome::set_frames_enabled(false);
@@ -617,7 +630,7 @@ fn gnome_frames_captures_only_the_focused_window() {
     println!("unauthorized caller rejected: {}", stderr.trim());
     assert!(stderr.contains("AccessDenied"), "expected AccessDenied, got: {stderr}");
 
-    drop(_red_cover);
+    drop(red_cover);
     drop(green);
 
     // 2. XWayland SSD window (with server-side titlebar): client area only, titlebar & shadow cropped out.
@@ -669,6 +682,37 @@ fn gnome_frames_captures_only_the_focused_window() {
         println!("bench {label} ({w}x{h}) -> {}x{}, total={total_times:?}, max_shell_stall={stall_times:?}", got.w, got.h);
         assert!(got.w <= crate::frames::MAX_W);
         drop(win);
+    }
+
+    // 4. Fractional scaling (1.5x via Mutter DisplayConfig) if supported on the virtual monitor.
+    let scaled = Command::new("python3")
+        .args([
+            "-c",
+            "import gi; gi.require_version('Gio', '2.0'); from gi.repository import Gio, GLib; \
+             c = Gio.bus_get_sync(Gio.BusType.SESSION, None); \
+             s = c.call_sync('org.gnome.Mutter.DisplayConfig', '/org/gnome/Mutter/DisplayConfig', 'org.gnome.Mutter.DisplayConfig', 'GetCurrentState', None, None, Gio.DBusCallFlags.NONE, 2000, None).unpack(); \
+             serial, monitors, logicals, props = s; \
+             conn = monitors[0][0][0]; mode = monitors[0][1][0][0]; \
+             scales = monitors[0][1][0][5]; \
+             pick = 1.5 if 1.5 in scales else (scales[-1] if scales else 1.0); \
+             print(f'scales={scales} pick={pick}'); \
+             c.call_sync('org.gnome.Mutter.DisplayConfig', '/org/gnome/Mutter/DisplayConfig', 'org.gnome.Mutter.DisplayConfig', 'ApplyMonitorsConfig', \
+             GLib.Variant('(uua(iiduba(ssa{sv}))a{sv})', (serial, 1, [(0, 0, float(pick), 0, True, [(conn, mode, {})])], {})), None, Gio.DBusCallFlags.NONE, 2000, None)",
+        ])
+        .output()
+        .unwrap();
+    println!("fractional scale setup: ok={} stdout={} stderr={}", scaled.status.success(), String::from_utf8_lossy(&scaled.stdout).trim(), String::from_utf8_lossy(&scaled.stderr).trim());
+    if scaled.status.success() {
+        std::thread::sleep(Duration::from_millis(500));
+        let purple = spawn_win("wayland", &["kairos-purple-scaled", "600", "400", "180", "30", "210", "--frameless"]);
+        let fg_s = foreground_with_pid(&rx, purple.pid());
+        std::thread::sleep(Duration::from_millis(600));
+        let img_s = capture::capture(gnome::NAME, fg_s.window, fg_s.pid).unwrap().expect("captured scaled window");
+        let total_s = img_s.rgb.len() / 3;
+        let purple_px = img_s.rgb.chunks_exact(3).filter(|p| p[0] > 140 && p[1] < 70 && p[2] > 170).count();
+        println!("scaled Wayland window: {}x{}, purple={purple_px}/{total_s}", img_s.w, img_s.h);
+        assert!(purple_px * 100 / total_s >= 95, "expected solid purple at fractional scale, got {purple_px}/{total_s}");
+        drop(purple);
     }
 
     gnome::set_frames_enabled(false);
