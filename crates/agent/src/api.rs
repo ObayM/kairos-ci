@@ -993,13 +993,13 @@ mod tests {
     }
 
     #[test]
-    fn tomorrow_is_the_next_local_midnight() {
+    fn tomorrow_is_the_next_five_in_the_morning() {
         use chrono::TimeZone;
         let now = Local::now();
         let t = Pause::Tomorrow.until(&now).unwrap();
         let at = Local.timestamp_opt(t as i64, 0).unwrap();
-        assert_eq!(at.date_naive(), now.date_naive().succ_opt().unwrap());
-        assert_eq!(at.format("%H:%M").to_string(), "00:00");
+        assert!(at > now && t - now.timestamp() as f64 <= 25.0 * 3600.0);
+        assert_eq!(at.format("%H:%M").to_string(), "05:00");
     }
 
     #[test]
