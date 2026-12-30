@@ -12,7 +12,8 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  # Intel Macs are slow and scarce, so only release tags get them, or a manual run that asks.
+  # Intel Macs are slow and scarce, so only release tags get them, or a manual run that asks. A push to main that only
+  # touches the server or its Dockerfile runs on Linux alone: nothing in it reaches the other systems.
   systems:
     runs-on: ubuntu-latest
     outputs:
@@ -20,11 +21,22 @@ jobs:
     steps:
       - id: pick
         env:
+          GH_TOKEN: ${{ github.token }}
           INTEL: ${{ inputs.intel }}
         run: |
+          linux='{"os":"ubuntu-latest","target":"linux-x86_64"}'
+          others=',{"os":"windows-latest","target":"windows-x86_64"},{"os":"macos-latest","target":"macos-aarch64"}'
           intel=',{"os":"macos-15-intel","target":"macos-x86_64"}'
           if [ "$GITHUB_REF_TYPE" != tag ] && [ "$INTEL" != true ]; then intel=""; fi
-          echo 'matrix=[{"os":"ubuntu-latest","target":"linux-x86_64"},{"os":"windows-latest","target":"windows-x86_64"},{"os":"macos-latest","target":"macos-aarch64"}'"$intel]" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = branch ]; then
+            # Since the last green run, not the last push: this one may have cancelled that one's ci.
+            green=$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --branch "$GITHUB_REF_NAME" --event push --status success --limit 1 --json headSha --jq '.[0].headSha') || green=""
+            files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$green...$GITHUB_SHA" --jq 'if .status == "ahead" and (.files | length) < 300 then .files[] | .filename, (.previous_filename // empty) else "unknown" end') || files=unknown
+            printf 'changed since %s:\n%s\n' "$green" "$files"
+            # The app's Frames page takes its fonts and drip.js from the server.
+            if [ -n "$files" ] && ! grep -qE '^crates/server/static/(fonts/|drip\.js$)' <<< "$files" && ! grep -qvE '^(crates/server/|Dockerfile$|README\.md$)' <<< "$files"; then others=""; fi
+          fi
+          echo "matrix=[$linux$others$intel]" | tee -a "$GITHUB_OUTPUT"
   test:
     needs: systems
     strategy:
