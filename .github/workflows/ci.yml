@@ -109,7 +109,8 @@ jobs:
           cargo build --profile dist --locked -p kairos-cli -p kairos-agent
           mkdir -p "dist/${{ matrix.target }}"
           cp "target/dist/kairos$ext" "target/dist/kairosd$ext" "dist/${{ matrix.target }}/"
-          if [ "$RUNNER_OS" = macOS ]; then sh packaging/macos-sign.sh "dist/${{ matrix.target }}"; fi
+          # Only hackclub/kairos has the certificate. Test builds elsewhere keep the linker's own signature.
+          if [ "$RUNNER_OS" = macOS ] && [ "$GITHUB_REPOSITORY" = hackclub/kairos ]; then sh packaging/macos-sign.sh "dist/${{ matrix.target }}"; fi
       - uses: actions/upload-artifact@v4
         with:
           name: kairos-${{ matrix.target }}
