@@ -717,6 +717,8 @@ export component App inherits Window {
     callback step-day(int);
     callback step-week(int);
     callback device-opened;
+    // A low window gets a smaller clock, in whole cells (it is 25 wide), before anything has to scroll.
+    property <length> dial-size: floor(clamp((root.height - (root.offline ? 470px : 372px)) / 1px, 225, 300) / 25) * 25px;
 
     title: "Kairos";
     icon: root.window-icon;
@@ -750,16 +752,16 @@ export component App inherits Window {
                         if root.tab == 0: VerticalLayout {
                             padding-top: 24px;
                             Rectangle {
-                                height: 300px;
-                                Image { width: 300px; height: 300px; source: root.dial; accessible-role: image; accessible-label: "The day as a pixel clock. Colored cells are focus time, by kind of work."; }
+                                height: root.dial-size;
+                                Image { width: root.dial-size; height: root.dial-size; source: root.dial; accessible-role: image; accessible-label: "The day as a pixel clock. Colored cells are focus time, by kind of work."; }
                                 for t in [{ s: "00", x: 0, y: -91 }, { s: "06", x: 91, y: 0 }, { s: "12", x: 0, y: 91 }, { s: "18", x: -91, y: 0 }]: Text {
-                                    x: (parent.width - self.width) / 2 + t.x * 1px;
-                                    y: (parent.height - self.height) / 2 + t.y * 1px;
+                                    x: (parent.width - self.width) / 2 + t.x * root.dial-size / 300;
+                                    y: (parent.height - self.height) / 2 + t.y * root.dial-size / 300;
                                     text: t.s; font-family: Look.mono; font-size: 12px; color: #8a82b8;
                                 }
                                 VerticalLayout {
                                     alignment: center; spacing: 4px;
-                                    Text { text: root.total; color: white; font-family: Look.head; font-weight: 700; font-size: 40px; letter-spacing: -1px; horizontal-alignment: center; }
+                                    Text { text: root.total; color: white; font-family: Look.head; font-weight: 700; font-size: root.dial-size * 2 / 15; letter-spacing: -1px; horizontal-alignment: center; }
                                     Text { text: root.caption; color: #c9c4ea; font-size: 14px; horizontal-alignment: center; }
                                 }
                             }
@@ -873,7 +875,7 @@ export component App inherits Window {
                 }
                 // Outside what scrolls, so Start is there in any window.
                 if root.tab == 0 && (root.trouble != "" || root.offline): VerticalLayout {
-                    padding-left: 32px; padding-right: 32px; padding-bottom: 24px;
+                    padding-left: 32px; padding-right: 32px; padding-top: 8px; padding-bottom: 24px;
                     if root.trouble != "": Text { text: root.trouble; color: white; font-size: 15px; font-weight: 600; }
                     if root.offline: Rectangle { height: 10px; }
                     if root.offline: HorizontalLayout { alignment: start; Chip { text: root.starting ? "Starting…" : "Start"; enabled: !root.starting; fill: white; text-color: Look.field; clicked => { root.start-kairos(); } } }
