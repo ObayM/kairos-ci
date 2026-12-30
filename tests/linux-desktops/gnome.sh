@@ -148,10 +148,22 @@ if grep -i 'kairos-focus' "$LOG" | grep -iE 'error|exception|failed' >/dev/null 
   exit 1
 fi
 
-# Close startup Activities Overview so windows receive focus.
-dbus-send --session --print-reply --dest=org.gnome.Shell /org/gnome/Shell \
-  org.freedesktop.DBus.Properties.Set string:org.gnome.Shell string:OverviewActive variant:boolean:false >/dev/null 2>&1 || true
-sleep 0.5
+# Wait for GNOME Shell startup (including its initial Activities Overview) to finish,
+# then close Overview and verify OverviewActive is false so test windows get focus.
+for _ in $(seq 50); do
+  grep -q 'GNOME Shell started at' "$LOG" 2>/dev/null && break
+  sleep 0.2
+done
+for _ in $(seq 25); do
+  dbus-send --session --print-reply --dest=org.gnome.Shell /org/gnome/Shell \
+    org.freedesktop.DBus.Properties.Set string:org.gnome.Shell string:OverviewActive variant:boolean:false >/dev/null 2>&1 || true
+  if dbus-send --session --print-reply --dest=org.gnome.Shell /org/gnome/Shell \
+    org.freedesktop.DBus.Properties.Get string:org.gnome.Shell string:OverviewActive 2>/dev/null | grep -q 'boolean false'; then
+    break
+  fi
+  sleep 0.2
+done
+sleep 0.3
 
 WAYLAND_DISPLAY=$(ls "$XDG_RUNTIME_DIR" | grep -E '^wayland-[0-9]+$' | head -n 1)
 export WAYLAND_DISPLAY
