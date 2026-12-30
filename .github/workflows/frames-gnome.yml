@@ -60,6 +60,7 @@ jobs:
                   fonts-dejavu-core procps
                 mkdir -p /run/dbus
                 dbus-daemon --system --fork
+                rm -rf /run/systemd/seats
                 mkdir -m 1777 -p /tmp/.X11-unix
                 useradd -m dev
                 su -s /bin/bash dev -c "bash /repo/tests/linux-desktops/gnome.sh /kairosd-test"
@@ -75,6 +76,7 @@ jobs:
                   dejavu-sans-fonts procps-ng
                 mkdir -p /run/dbus
                 dbus-daemon --system --fork
+                rm -rf /run/systemd/seats
                 mkdir -m 1777 -p /tmp/.X11-unix
                 useradd -m dev
                 su -s /bin/bash dev -c "bash /repo/tests/linux-desktops/gnome.sh /kairosd-test"
