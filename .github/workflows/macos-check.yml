@@ -54,7 +54,7 @@ jobs:
         run: |
           set -eu
           mkdir -p "$OUT"
-          test_bin=$(cargo test -p kairos-agent --locked --no-run --message-format=json | jq -r 'select(.target.name == "kairosd" and .executable != null) | .executable' | tail -1)
+          test_bin=$(cargo test -p kairos-agent --locked --no-run --message-format=json | jq -r 'select(.target.name == "kairosd" and .profile.test == true and .executable != null) | .executable' | tail -1)
           open -a TextEdit
           sleep 2
           uid=$(id -u)
@@ -321,8 +321,19 @@ jobs:
           echo "before poll status: $(curl -sS http://127.0.0.1:24816/v1/status | jq -c '{focus, idle, frames_access}')"
           echo "before poll state: $(curl -sS "${page_url}state")"
 
-          # Launch krita so focus + HID input are recorded even before permission is granted.
-          "$e2e/krita" &
+          cleanup_e2e() {
+            launchctl bootout "gui/$uid/dev.obayy.kairos" 2>/dev/null || true
+            [ -n "${krita_pid:-}" ] && kill "$krita_pid" 2>/dev/null || true
+            [ -n "${fake_srv:-}" ] && kill "$fake_srv" 2>/dev/null || true
+            if [ -n "${orig_keychains:-}" ] && [ -n "${kc:-}" ] && [ -e "$kc" ]; then
+              security list-keychains -d user -s $orig_keychains 2>/dev/null || true
+              security delete-keychain "$kc" 2>/dev/null || true
+            fi
+          }
+          trap cleanup_e2e EXIT
+
+          # Launch krita from $e2e (outside any git repo) so it classifies as Class::Making.
+          (cd "$e2e" && exec "$e2e/krita") &
           krita_pid=$!
 
           # Wait for poll() (POLL_FIRST=20s) to turn Frames on.
@@ -382,21 +393,24 @@ jobs:
             sleep 0.5
           done
           echo "captured frame file: ${jpg:-NONE}"
-          cat "$e2e/data/kairosd.log"
-          cat "$e2e/data"/events-*.jsonl
           test -n "$jpg"
           cp "$jpg" "$OUT/launchd-krita-frame.jpg"
+          # Confirm no restart loop before stopping: pid is still pid2.
+          test "$(cat "$e2e/data/kairosd.pid")" = "$pid2"
+          # Boot out so SIGTERM flushes Recorder's buffered frame and present events to events-*.jsonl.
+          launchctl bootout "gui/$uid/dev.obayy.kairos" 2>/dev/null || true
+          for _ in $(seq 20); do kill -0 "$pid2" 2>/dev/null || break; sleep 0.2; done
+          kill "$krita_pid" "$fake_srv" 2>/dev/null || true
+          wait "$krita_pid" "$fake_srv" 2>/dev/null || true
+          krita_pid=""
+          fake_srv=""
+          cat "$e2e/data/kairosd.log"
+          cat "$e2e/data"/events-*.jsonl
           grep -q '"kind":"frame"' "$e2e/data"/events-*.jsonl
           grep '"kind":"frame"' "$e2e/data"/events-*.jsonl | grep -q '"app":"krita"'
-          # Confirm no restart loop: pid is still pid2 and exactly 2 start events.
-          test "$(cat "$e2e/data/kairosd.pid")" = "$pid2"
           starts=$(grep -c '"kind":"start"' "$e2e/data"/events-*.jsonl)
           echo "start events count=$starts (expect 2: pid1 + pid2)"
           test "$starts" = "2"
-
-          launchctl bootout "gui/$uid/dev.obayy.kairos" 2>/dev/null || true
-          kill "$krita_pid" "$fake_srv" 2>/dev/null || true
-          wait "$krita_pid" "$fake_srv" 2>/dev/null || true
 
           echo "=== Item 5: second build with same cert+id survives vs ad-hoc loses grant ==="
           sig="$RUNNER_TEMP/sig-test"
