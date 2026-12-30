@@ -23,7 +23,10 @@ mod windows_capture;
 pub use linux::{capture, classify, godot_holds, pointer, pointer_every, process_cwd, spawn};
 #[cfg(target_os = "macos")]
 #[allow(unused_imports)]
-pub use macos::{capture, capture_access, classify, godot_holds, pointer, pointer_every, process_cwd, request_capture_access, spawn};
+pub use macos::{
+    capture, capture_access, capture_preflight_denied, classify, godot_holds, pointer, pointer_every,
+    preflight_in_child, process_cwd, request_capture_access, spawn,
+};
 #[cfg(windows)]
 #[allow(unused_imports)]
 pub use windows::{classify, godot_holds, process_cwd, spawn, wsl_processes};
@@ -63,6 +66,16 @@ impl std::error::Error for CaptureBlocked {}
 #[cfg(not(target_os = "macos"))]
 pub fn capture_access() -> CaptureAccess {
     CaptureAccess::Allowed
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn capture_preflight_denied() -> bool {
+    false
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn preflight_in_child() -> bool {
+    false
 }
 
 #[cfg(not(target_os = "macos"))]

@@ -251,6 +251,32 @@ fn restart(dir: &Path, install_dir: &Path, target: &str, why: &str) {
     }
 }
 
+/// Starts this kairosd again cleanly for a runtime change (such as a newly granted macOS permission), flushing the
+/// recorder first so no recorded time is lost.
+pub fn restart_self(dir: &Path, why: &str) {
+    if let Some(install_dir) = update::running_installed() {
+        update::was_quit(&install_dir);
+    }
+    if let Some(name) = supervised() {
+        diag!("kairosd: {why}, exiting so {name} starts it again");
+        crate::stop::flush();
+        crate::instance::let_go();
+        std::process::exit(RESTART);
+    }
+    let exe = match (update::running_installed(), update::current_target()) {
+        (Some(install_dir), Some(target)) => Ok(install_dir.join(&update::binaries(target)[1])),
+        _ => std::env::current_exe(),
+    };
+    let started = exe.and_then(|exe| start(dir, &exe, &["--replace".to_string(), std::process::id().to_string()]));
+    if let Err(e) = started {
+        return diag!("kairosd: {why} but could not start again ({e})");
+    }
+    diag!("kairosd: {why}, starting again");
+    crate::stop::flush();
+    crate::instance::let_go();
+    std::process::exit(0);
+}
+
 /// Starts this kairosd again because a part of it is stuck. It may not end the normal way any more, so nothing here waits
 /// for it without a limit.
 pub fn start_over(dir: &Path, why: &str) {

@@ -75,6 +75,29 @@ pub fn capture_access() -> CaptureAccess {
     CaptureAccess::Allowed
 }
 
+/// True only when this process's own TCC preflight is false (not merely a runtime `-3801` decline).
+pub fn capture_preflight_denied() -> bool {
+    classes().is_some() && !CGPreflightScreenCaptureAccess()
+}
+
+/// Runs a fresh short-lived child of this binary to check whether Screen Recording has since been granted.
+pub fn preflight_in_child() -> bool {
+    let Ok(exe) = std::env::current_exe() else { return false };
+    let Ok(child) = std::process::Command::new(exe)
+        .arg("--preflight-capture")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    kairos_core::child::finish(child, Duration::from_secs(5))
+        .ok()
+        .flatten()
+        .is_some_and(|s| s.success())
+}
+
 /// Asks macOS for Screen Recording permission at most once per process, only when needed.
 pub fn request_capture_access() -> CaptureAccess {
     let current = capture_access();

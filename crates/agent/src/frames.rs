@@ -40,6 +40,8 @@ const EVERY: f64 = 30.0;
 const INPUT_WITHIN: f64 = 30.0;
 const POLL_FIRST: Duration = Duration::from_secs(20);
 const POLL_EVERY: Duration = Duration::from_secs(5 * 60);
+const GRANT_POLL: Duration = Duration::from_secs(5);
+const RESTARTED_MARKER: &str = "frames-restarted";
 const KEEP_DAYS: i64 = 30;
 const SETTINGS_FILE: &str = "frames.json";
 pub const DIR: &str = "frames";
@@ -434,11 +436,7 @@ fn poll(dir: PathBuf) {
         }
         match ask(&acct, client.get()) {
             Ok((settings, want)) => {
-                let turned_on = !on() && settings.is_some();
                 set(&dir, settings);
-                if turned_on {
-                    let _ = platform::request_capture_access();
-                }
                 told = None;
                 if !want.is_empty() {
                     match share::send(&acct, client.get(), &dir, &shared(), &want) {
@@ -648,9 +646,55 @@ impl Taker {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GrantWatch {
+    Clear,
+    Skip,
+    Watch,
+}
+
+fn grant_watch_step(preflight_denied: bool, marker_exists: bool) -> GrantWatch {
+    if !preflight_denied {
+        GrantWatch::Clear
+    } else if marker_exists {
+        GrantWatch::Skip
+    } else {
+        GrantWatch::Watch
+    }
+}
+
+fn watch_grant(dir: PathBuf, status: Shared) {
+    let marker = dir.join(RESTARTED_MARKER);
+    match grant_watch_step(platform::capture_preflight_denied(), marker.exists()) {
+        GrantWatch::Clear => {
+            let _ = fs::remove_file(&marker);
+        }
+        GrantWatch::Skip => {
+            diag!("kairosd: screen recording permission is still missing after restart, not restarting again");
+        }
+        GrantWatch::Watch => {
+            let _ = thread::Builder::new().name("frames-grant").spawn(move || loop {
+                thread::sleep(GRANT_POLL);
+                if !on() {
+                    continue;
+                }
+                crate::status::set(&status, |s| s.frames_access = Some(platform::CaptureAccess::Denied));
+                if platform::preflight_in_child() {
+                    let old_preflight = !platform::capture_preflight_denied();
+                    let _ = fs::write(&marker, "");
+                    diag!("kairosd: screen recording granted (old process preflight={old_preflight}, child preflight=true)");
+                    crate::update::restart_self(&dir, "screen recording permission granted");
+                    return;
+                }
+            });
+        }
+    }
+}
+
 pub fn spawn(dir: PathBuf, status: Shared, tx: Sender<Msg>) {
     let polled = dir.clone();
     thread::spawn(move || poll(polled));
+    watch_grant(dir.clone(), status.clone());
     thread::spawn(move || {
         let mut taker = Taker::new(dir, platform::capture, platform::pointer, platform::pointer_every);
         loop {
@@ -1030,5 +1074,13 @@ mod tests {
         assert_eq!(status.read().unwrap().frames_access, None);
         set_target(None);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn grant_watch_restarts_at_most_once_per_grant() {
+        assert_eq!(grant_watch_step(false, false), GrantWatch::Clear);
+        assert_eq!(grant_watch_step(false, true), GrantWatch::Clear);
+        assert_eq!(grant_watch_step(true, false), GrantWatch::Watch);
+        assert_eq!(grant_watch_step(true, true), GrantWatch::Skip);
     }
 }

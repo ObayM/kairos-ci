@@ -514,9 +514,7 @@ fn status(ctx: &Ctx, from_extension: bool) -> Resp {
             code.clear();
         }
     }
-    if let Some(issue) = crate::frames::access_issue() {
-        status.frames_access = Some(issue);
-    }
+    status.frames_access = crate::frames::access_issue();
     Resp::json(200, &StatusBody { status, extension_seen_secs_ago: ctx.extension_seen_secs_ago() })
 }
 
