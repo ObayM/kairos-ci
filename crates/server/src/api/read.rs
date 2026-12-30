@@ -20,7 +20,7 @@ use crate::hackatime::{self, Person, Status, MAX_PROJECTS};
 use crate::leaderboard::{self, Period};
 use crate::limits::{self, Bucket};
 use crate::programs::{self, Key};
-use crate::util::{bearer, err, now, urlenc, Res};
+use crate::util::{bearer, err, hash, now, urlenc, Res};
 use crate::web::timelapse;
 use crate::{accounts, streak, St};
 
@@ -506,19 +506,44 @@ async fn stats(
         Opened::Kairos(t, a) => (t, a),
         Opened::Hackatime(r) => return Ok(r),
     };
+    let hidden = hidden_for(&st, &t, &access).await?;
+    if access.sees_hidden() {
+        return Ok(Json(stats_body(&st, &t, &p, &hidden, Some((&h, &caller))).await?).into_response());
+    }
+    let key = public_key(&st, &t, &p, &hidden).await?;
+    let work = {
+        let st = st.clone();
+        async move { stats_body(&st, &t, &p, &hidden, None).await }
+    };
+    Ok(Json(&*st.public_stats.get(key, work).await?).into_response())
+}
+
+/// Everything the public answer depends on besides the time itself, so hiding or merging a project shows at once.
+async fn public_key(st: &St, t: &Target, p: &P, hidden: &HashSet<String>) -> Res<String> {
+    let u = &t.user;
+    let asked: BTreeMap<&String, &String> = p.0.iter().filter(|(k, _)| k.as_str() != "api_key").collect();
+    let hidden: BTreeSet<&String> = hidden.iter().collect();
+    let merged: BTreeMap<String, String> = aliases::map(&st.pool.get().await?, u.id).await?.into_iter().collect();
+    Ok(hash(&json!([u.id, u.username, u.display_name, u.timezone, t.trust, asked, hidden, merged]).to_string()))
+}
+
+/// `asker` is left out for the public, who only get Kairos's own time.
+async fn stats_body(st: &St, t: &Target, p: &P, hidden: &HashSet<String>, asker: Option<(&HeaderMap, &Caller)>) -> Res<Value> {
     let u = &t.user;
 
-    let start = strict(&p, "start_date")?;
-    let end = strict(&p, "end_date")?;
+    let start = strict(p, "start_date")?;
+    let end = strict(p, "end_date")?;
     let named: Option<Vec<String>> = p.get("filter_by_project").map(csv);
-    let projects = canonical_filter(&st, u.id, named.clone()).await?;
+    let projects = canonical_filter(st, u.id, named.clone()).await?;
     let features = p.raw("features").map_or_else(|| vec!["languages".to_string()], csv);
     let limit = p.raw("limit").map_or(0, to_i).max(0) as usize;
     let no_ai = p.is_true("no_ai_coding");
     let test = p.is_true("test_param");
-    let hidden = hidden_for(&st, &t, &access).await?;
     let not_ai = |class: &str| !no_ai || category(class) != "ai coding";
-    let ht = hackatime_side(&st, &h, &caller, &t).await?;
+    let ht = match asker {
+        Some((h, caller)) => hackatime_side(st, h, caller, t).await?,
+        None => None,
+    };
 
     if p.is_true("total_seconds") {
         // Only this branch reads filter_by_category, and not in strict (test_param) mode. Kairos credit is
@@ -533,10 +558,10 @@ async fn stats(
         // Hackatime's spans carry no category, so a category filter leaves its time out.
         let ht = if cats.is_some() || no_ai { skip(ht, Status::CategoryFilter) } else { ht };
         if !matches!(ht, Some(Ok(_))) {
-            if let Some(totals) = load_carved_totals(&st, u.id, win.0, win.1).await? {
+            if let Some(totals) = load_carved_totals(st, u.id, win.0, win.1).await? {
                 let secs: f64 = totals
                     .iter()
-                    .filter(|g| keep_cls(&g.class) && counts(g.project.as_deref(), projects.as_deref(), &hidden))
+                    .filter(|g| keep_cls(&g.class) && counts(g.project.as_deref(), projects.as_deref(), hidden))
                     .map(|g| g.seconds)
                     .sum();
                 let extra = match &ht {
@@ -547,22 +572,22 @@ async fn stats(
                 if let Some(split) = split_json(extra) {
                     body["kairos"] = split;
                 }
-                return Ok(Json(body).into_response());
+                return Ok(body);
             }
         }
-        let carved = load_carved_groups(&st, u.id, win.0, win.1).await?;
+        let carved = load_carved_groups(st, u.id, win.0, win.1).await?;
         let keep: Vec<bool> = carved
             .groups
             .iter()
-            .map(|g| keep_cls(&g.class) && counts(g.project.as_deref(), projects.as_deref(), &hidden))
+            .map(|g| keep_cls(&g.class) && counts(g.project.as_deref(), projects.as_deref(), hidden))
             .collect();
         let mut iv = carved.merged_intervals(&keep);
-        let extra = add_unseen(&st, u.id, &ht, win, named.as_deref(), &mut iv).await?;
+        let extra = add_unseen(st, u.id, &ht, win, named.as_deref(), &mut iv).await?;
         let mut body = json!({ "total_seconds": total_secs(&iv).round() as i64 });
         if let Some(split) = split_json(extra) {
             body["kairos"] = split;
         }
-        return Ok(Json(body).into_response());
+        return Ok(body);
     }
 
     let win = (start.unwrap_or_else(|| years_ago(10)).floor(), end.map_or(next_midnight() - 1.0, f64::floor));
@@ -580,7 +605,7 @@ async fn stats(
         want_langs
     };
     let fast_totals = if !matches!(ht, Some(Ok(_))) && !has_lang_beats {
-        load_carved_totals(&st, u.id, win.0, win.1).await?
+        load_carved_totals(st, u.id, win.0, win.1).await?
     } else {
         None
     };
@@ -591,7 +616,7 @@ async fn stats(
         let mut by_class: HashMap<String, f64> = HashMap::new();
         let mut classes: Vec<String> = CLASS_ORDER.iter().map(|s| (*s).to_string()).collect();
         for g in &totals {
-            if !not_ai(&g.class) || !counts(g.project.as_deref(), projects.as_deref(), &hidden) {
+            if !not_ai(&g.class) || !counts(g.project.as_deref(), projects.as_deref(), hidden) {
                 continue;
             }
             if !classes.iter().any(|c| c == &g.class) {
@@ -610,16 +635,16 @@ async fn stats(
         };
         (Vec::new(), extra, secs_total.round() as i64, by_project, carved)
     } else {
-        let carved_groups = load_carved_groups(&st, u.id, win.0, win.1).await?;
+        let carved_groups = load_carved_groups(st, u.id, win.0, win.1).await?;
         let keep: Vec<bool> = carved_groups
             .groups
             .iter()
-            .map(|g| not_ai(&g.class) && counts(g.project.as_deref(), projects.as_deref(), &hidden))
+            .map(|g| not_ai(&g.class) && counts(g.project.as_deref(), projects.as_deref(), hidden))
             .collect();
         let credit = carved_groups.merged_intervals(&keep);
         let group_secs = carved_groups.group_seconds(&keep);
         let mut all = credit.clone();
-        let extra = add_unseen(&st, u.id, &ht, win, named.as_deref(), &mut all).await?;
+        let extra = add_unseen(st, u.id, &ht, win, named.as_deref(), &mut all).await?;
         let total = total_secs(&all).round() as i64;
         let mut by_project: BTreeMap<String, f64> = BTreeMap::new();
         let mut by_class: HashMap<&str, f64> = HashMap::new();
@@ -663,7 +688,7 @@ async fn stats(
     let (langs, unique_secs, streak, agent_secs) = tokio::try_join!(
         async {
             if want_langs && has_lang_beats {
-                Ok(Some(languages(&st, u.id, &credit, win.0, win.1).await?))
+                Ok(Some(languages(st, u.id, &credit, win.0, win.1).await?))
             } else if want_langs {
                 Ok(Some(Vec::new()))
             } else {
@@ -672,7 +697,7 @@ async fn stats(
         },
         async {
             if let Some(list) = want_unique {
-                Ok(Some(unique_seconds(&st, u.id, win, list, &hidden).await?))
+                Ok(Some(unique_seconds(st, u.id, win, list, hidden).await?))
             } else {
                 Ok(None)
             }
@@ -681,7 +706,7 @@ async fn stats(
             let c = st.pool.get().await?;
             Ok(streak::current(&c, u.id, today).await?)
         },
-        agent_seconds(&st, u.id, win, projects.as_deref(), &hidden),
+        agent_seconds(st, u.id, win, projects.as_deref(), hidden),
     )?;
     if let Some(langs) = langs {
         data["languages"] = json!(chunk(&langs, total, limit, true));
@@ -692,10 +717,10 @@ async fn stats(
         if let (Some(Ok(person)), Some((_, Status::Ok))) = (&ht, extra) {
             let names = match &named {
                 Some(list) => Ok(list.clone()),
-                None => hackatime_projects(&st, person, win, None).await.map(|rows| timed_names(&rows)),
+                None => hackatime_projects(st, person, win, None).await.map(|rows| timed_names(&rows)),
             };
             match names {
-                Ok(names) => match hackatime::unseen_by_project(&st, u.id, person, win, &names).await? {
+                Ok(names) => match hackatime::unseen_by_project(st, u.id, person, win, &names).await? {
                     Ok(list) => {
                         for (name, iv) in list {
                             let secs = total_secs(&iv);
@@ -734,7 +759,7 @@ async fn stats(
         kairos["hackatime_projects"] = json!(status.as_str());
     }
     data["kairos"] = kairos;
-    Ok(Json(json!({ "data": data, "trust_factor": trust_json(&t.trust) })).into_response())
+    Ok(json!({ "data": data, "trust_factor": trust_json(&t.trust) }))
 }
 
 async fn heartbeat_projects(st: &St, user_id: i64, (start, end): (f64, f64)) -> Res<BTreeSet<String>> {
