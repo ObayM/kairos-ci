@@ -12,7 +12,7 @@ use crate::aliases;
 use crate::auth::{oidc, safe_next, Session, SignedIn};
 use crate::flags::{self, Flag};
 use crate::hackatime_sync as sync;
-use crate::util::{b64url, err, hash, random_bytes, Res};
+use crate::util::{b64url, err, hash, now, random_bytes, Res};
 use crate::St;
 
 const FLOW_SECS: f64 = 600.0;
@@ -191,7 +191,22 @@ async fn set(c: &impl GenericClient, user_id: i64, canonical: &str, on: bool) ->
         )
         .await?;
     }
-    c.execute("UPDATE hackatime_sync SET enabled = $3 WHERE user_id = $1 AND project = ANY($2)", &[&user_id, &existing, &on]).await?;
+    if on {
+        c.execute("UPDATE hackatime_sync SET enabled = TRUE WHERE user_id = $1 AND project = ANY($2)", &[&user_id, &existing]).await?;
+        c.execute(
+            "UPDATE hackatime_offs o SET end_ts = GREATEST($2, o.start_ts) FROM hackatime_sync s
+             WHERE o.user_id = $1 AND o.end_ts IS NULL AND s.user_id = o.user_id AND s.project = o.project AND s.enabled",
+            &[&user_id, &now()],
+        )
+        .await?;
+    } else {
+        c.execute(
+            "WITH off AS (UPDATE hackatime_sync SET enabled = FALSE WHERE user_id = $1 AND project = ANY($2) AND enabled RETURNING project)
+             INSERT INTO hackatime_offs (user_id, project, start_ts) SELECT $1, project, $3 FROM off",
+            &[&user_id, &existing, &now()],
+        )
+        .await?;
+    }
     Ok(())
 }
 
