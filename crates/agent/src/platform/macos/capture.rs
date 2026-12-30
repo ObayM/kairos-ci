@@ -13,7 +13,7 @@ use objc2::runtime::{AnyClass, AnyObject};
 use objc2::{msg_send, sel};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
-    CGBitmapContextCreate, CGBitmapInfo, CGColorSpace, CGContext, CGDataProvider, CGEvent, CGEventSource,
+    CGBitmapContextCreate, CGColorSpace, CGContext, CGDataProvider, CGEvent, CGEventSource,
     CGEventSourceStateID, CGImage, CGImageAlphaInfo, CGImageByteOrderInfo, CGMouseButton,
     CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess,
 };
@@ -177,7 +177,7 @@ fn capture_window(window_id: u32, pid: u32) -> Result<Option<Image>> {
                 }
             }
             let shot_slot = Arc::clone(&list_slot);
-            let shot_block = RcBlock::new(move |img: *mut CGImage, err: *mut NSError| {
+            let shot_block = RcBlock::new(move |img: *mut std::ffi::c_void, err: *mut NSError| {
                 autoreleasepool(|_| {
                     if !err.is_null() {
                         // SAFETY: `err` is a valid NSError reference for the duration of this callback.
@@ -189,8 +189,8 @@ fn capture_window(window_id: u32, pid: u32) -> Result<Option<Image>> {
                         send_once(&shot_slot, Ok(None));
                         return;
                     }
-                    // SAFETY: `img` is a valid CGImage for the duration of this callback.
-                    send_once(&shot_slot, cgimage_to_image(unsafe { &*img }).map(Some));
+                    // SAFETY: `img` is a valid CGImageRef for the duration of this callback.
+                    send_once(&shot_slot, cgimage_to_image(unsafe { &*img.cast::<CGImage>() }).map(Some));
                 });
             });
             // SAFETY: `cls.screenshot` is SCScreenshotManager; block is copied by Objective-C for async completion.
@@ -278,10 +278,12 @@ unsafe fn window_pixel_size(filter: &AnyObject, sc_win: &AnyObject) -> (usize, u
 }
 
 fn fast_pixel_layout(img: &CGImage) -> Option<bool> {
+    // kCGBitmapFloatComponents = 1 << 8 in CGImage.h.
+    const FLOAT_COMPONENTS: u32 = 1 << 8;
     if CGImage::bits_per_component(Some(img)) != 8 || CGImage::bits_per_pixel(Some(img)) != 32 {
         return None;
     }
-    if CGImage::bitmap_info(Some(img)).0 & CGBitmapInfo::FloatComponents.0 != 0 {
+    if CGImage::bitmap_info(Some(img)).0 & FLOAT_COMPONENTS != 0 {
         return None;
     }
     let order = CGImage::byte_order_info(Some(img));

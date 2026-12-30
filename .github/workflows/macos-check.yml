@@ -79,7 +79,7 @@ jobs:
               }
               _ = sem.wait(timeout: .now() + 8)
           }
-          if !outPath.is_empty {
+          if !outPath.isEmpty {
               try? lines.joined(separator: "\n").write(toFile: outPath, atomically: true, encoding: .utf8)
           }
           if mode == "request" || mode == "sck" {
