@@ -11,7 +11,7 @@ use zbus::interface;
 
 use super::backend::Running;
 use super::session::{self, SessionEnv};
-use super::{dbus_idle, gnome, kwin, sway, toplevels, wayland_idle, x11};
+use super::{capture, dbus_idle, gnome, kwin, sway, toplevels, wayland_idle, x11};
 use crate::platform::{Backends, Foreground, Sinks};
 use crate::Msg;
 
@@ -492,4 +492,328 @@ fn dbus_gnome_extension_focus() {
         assert_eq!(fg.wclass, format!("class-{pid}"));
         assert_eq!(fg.title, format!("title-{pid}"));
     }
+}
+
+struct FakeOldGnome;
+
+#[interface(name = "dev.obayy.Kairos.Focus1")]
+impl FakeOldGnome {
+    #[zbus(name = "Get")]
+    fn get(&self) -> (u32, String, String) {
+        (4242, "krita".into(), "art.kra".into())
+    }
+
+    #[zbus(name = "GetWindow")]
+    fn get_window(&self) -> (u32, String, String, u64) {
+        (4242, "krita".into(), "art.kra".into(), 99)
+    }
+}
+
+#[test]
+#[ignore = "needs a session bus, run under dbus-run-session, see tests/linux-desktops"]
+fn dbus_gnome_old_extension_keeps_focus_and_flags_relogin() {
+    let _shell = Builder::session()
+        .unwrap()
+        .name("org.gnome.Shell")
+        .unwrap()
+        .serve_at("/dev/obayy/Kairos", FakeOldGnome)
+        .unwrap()
+        .build()
+        .unwrap();
+    let env = bus_env();
+    let (tx, rx) = mpsc::channel();
+    let run = gnome::start(&env, tx).expect("gnome-shell backend");
+    assert_eq!(run.name, "gnome-shell");
+    let fg = foreground_with_pid(&rx, 4242);
+    assert_eq!((fg.wclass.as_str(), fg.window), ("krita", 99));
+    assert!(gnome::needs_relogin(), "old extension without CaptureWindow should flag relogin");
+
+    gnome::set_frames_enabled(true);
+    let err = gnome::capture(&env, 99, 4242).unwrap_err();
+    assert!(err.to_string().contains("log out and back in"), "unexpected error: {err:#}");
+    assert!(gnome::pointer(&env, 99, 4242).is_none());
+    gnome::set_frames_enabled(false);
+}
+
+#[test]
+#[ignore = "needs a headless GNOME Shell session with our extension, see tests/linux-desktops/gnome.sh"]
+fn gnome_frames_captures_only_the_focused_window() {
+    let helper = std::env::var("KAIROS_GNOME_WINDOW").expect("KAIROS_GNOME_WINDOW");
+    let expect_unsupported = std::env::var("KAIROS_EXPECT_UNSUPPORTED").ok().as_deref() == Some("1");
+    let run_bench = std::env::var("KAIROS_GNOME_BENCH").ok().as_deref() == Some("1");
+    let env = session_env();
+    let rt = env.runtime_dir().expect("runtime dir");
+    let gate_file = rt.join("kairos/frames-capture");
+
+    let (tx, rx) = mpsc::channel();
+    let run = gnome::start(&env, tx).expect("gnome-shell backend");
+    assert_eq!(run.name, "gnome-shell");
+    assert!(!gnome::needs_relogin(), "loaded extension should expose CaptureWindow");
+    assert!(!gate_file.exists(), "gate file must not exist while frames are off");
+
+    let spawn_win = |backend: &str, args: &[&str]| {
+        Client(
+            Command::new("python3")
+                .arg(&helper)
+                .args(args)
+                .env("GDK_BACKEND", backend)
+                .stdin(Stdio::null())
+                .spawn()
+                .unwrap_or_else(|e| panic!("cannot start {helper}: {e}")),
+        )
+    };
+
+    // 1. Focus tracking check first: Get, GetWindow and Changed across two real windows.
+    let green = spawn_win("wayland", &["kairos-green", "600", "400", "20", "220", "40", "--frameless", "--at"]);
+    let fg = foreground_with_pid(&rx, green.pid());
+    assert_ne!(fg.window, 0);
+    assert_eq!(fg.title, "kairos-green");
+    {
+        let conn = super::dbus::connect(&env).unwrap();
+        let proxy = zbus::blocking::Proxy::new(&conn, "org.gnome.Shell", "/dev/obayy/Kairos", "dev.obayy.Kairos.Focus1").unwrap();
+        let (get_pid, _, get_title): (u32, String, String) = proxy.call("Get", &()).unwrap();
+        assert_eq!((get_pid, get_title.as_str()), (green.pid(), "kairos-green"));
+    }
+    let second = spawn_win("wayland", &["kairos-second", "300", "200", "100", "100", "100", "--frameless"]);
+    let fg_second = foreground_with_pid(&rx, second.pid());
+    assert_eq!(fg_second.title, "kairos-second");
+    assert_ne!(fg_second.window, fg.window);
+    drop(second);
+    let fg = foreground_with_pid(&rx, green.pid());
+    assert_eq!(fg.title, "kairos-green");
+    println!("focus check ok: Get, GetWindow and Changed tracked switches");
+
+    // 2. Gate file lifecycle: off -> no file, on -> file created, off -> file removed.
+    gnome::set_frames_enabled(false);
+    assert!(!gate_file.exists(), "gate file must stay absent while frames are off");
+    assert_eq!(capture::capture(gnome::NAME, fg.window, fg.pid).unwrap(), None, "frames off");
+    gnome::set_frames_enabled(true);
+    assert!(gate_file.exists(), "gate file must exist while GNOME is active and frames are on");
+    gnome::set_frames_enabled(false);
+    assert!(!gate_file.exists(), "gate file must be deleted when frames turn off");
+    gnome::set_frames_enabled(true);
+    assert!(gate_file.exists());
+
+    // Pointer works for the focused window and returns None for another.
+    let spot = capture::pointer(gnome::NAME, fg.window, fg.pid).expect("pointer spot");
+    println!("pointer spot: {spot:?}");
+    assert!(spot.w >= 500.0 && spot.h >= 300.0 && spot.down == Some(false));
+    assert_eq!(capture::pointer(gnome::NAME, fg.window + 1, fg.pid), None);
+
+    if expect_unsupported {
+        let err = capture::capture(gnome::NAME, fg.window, fg.pid).unwrap_err();
+        println!("unsupported version reported plainly: {err:#}");
+        assert!(err.to_string().contains("aren't supported"), "unexpected error: {err:#}");
+        assert!(!gnome::needs_relogin(), "unsupported GNOME version must not ask for relogin");
+        gnome::set_frames_enabled(false);
+        assert!(!gate_file.exists(), "gate file removed on cleanup");
+        drop(green);
+        assert!(run.is_alive());
+        return;
+    }
+
+    // 3. Covered Wayland green window with a mapped full-screen XWayland override-redirect red overlay.
+    std::thread::sleep(Duration::from_millis(500));
+    let cover_ready = std::env::temp_dir().join(format!("kairos-cover-ready-{}", std::process::id()));
+    let _ = std::fs::remove_file(&cover_ready);
+    let mut red_cover = spawn_win(
+        "x11",
+        &["kairos-red-cover", "1920", "1080", "230", "20", "20", "--popup", "--ready", cover_ready.to_str().unwrap()],
+    );
+    let wait_cover = Instant::now() + WAIT;
+    while !cover_ready.exists() {
+        assert_eq!(red_cover.0.try_wait().unwrap(), None, "covering red overlay exited prematurely");
+        assert!(Instant::now() < wait_cover, "covering red overlay never mapped");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let _ = std::fs::remove_file(&cover_ready);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(red_cover.0.try_wait().unwrap(), None, "covering red overlay is not running");
+
+    let started = Instant::now();
+    let img = capture::capture(gnome::NAME, fg.window, fg.pid).unwrap().expect("captured green window");
+    let took = started.elapsed();
+    println!("covered Wayland window: {}x{} in {took:?}", img.w, img.h);
+    assert!(img.w >= 500 && img.h >= 300, "unexpected size {}x{}", img.w, img.h);
+
+    let total = img.rgb.len() / 3;
+    let green_px = img.rgb.chunks_exact(3).filter(|p| p[1] > 180 && p[0] < 60 && p[2] < 80).count();
+    let red_px = img.rgb.chunks_exact(3).filter(|p| p[0] > 180 && p[1] < 60 && p[2] < 60).count();
+    println!("green_px={green_px}/{total}, red_px={red_px}/{total}");
+    assert!(green_px * 100 / total >= 95, "expected mostly green pixels, got {green_px}/{total}");
+    assert_eq!(red_px, 0, "covering red window leaked into capture");
+
+    // Wrong window or pid returns None.
+    assert_eq!(capture::capture(gnome::NAME, fg.window + 1, fg.pid).unwrap(), None, "wrong window");
+    assert_eq!(capture::capture(gnome::NAME, fg.window, fg.pid + 1).unwrap(), None, "wrong pid");
+
+    // Unauthorized caller (different process / exe even with the real token) is denied.
+    let gate = std::fs::read_to_string(&gate_file).expect("gate file");
+    let real_token = gate.lines().nth(1).unwrap().trim();
+    let out = Command::new("python3")
+        .args([
+            "-c",
+            "import os, sys, gi; gi.require_version('Gio', '2.0'); from gi.repository import Gio, GLib; \
+             fd = os.memfd_create('bad'); fl = Gio.UnixFDList.new_from_array([fd]); os.close(fd); \
+             c = Gio.bus_get_sync(Gio.BusType.SESSION, None); \
+             c.call_with_unix_fd_list_sync('org.gnome.Shell', '/dev/obayy/Kairos', 'dev.obayy.Kairos.Focus1', 'CaptureWindow', \
+             GLib.Variant('(tush)', (int(sys.argv[1]), int(sys.argv[2]), sys.argv[3], 0)), None, Gio.DBusCallFlags.NONE, 2000, fl, None)",
+            &fg.window.to_string(),
+            &fg.pid.to_string(),
+            real_token,
+        ])
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "unauthorized python3 process was allowed to capture!");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    println!("unauthorized caller rejected: {}", stderr.lines().last().unwrap_or(""));
+    assert!(stderr.contains("AccessDenied"), "expected AccessDenied, got: {stderr}");
+
+    // Two concurrent capture calls at once: neither fails, and a follow-up capture succeeds.
+    for round in 0..3 {
+        let barrier = Arc::new(std::sync::Barrier::new(2));
+        let b2 = barrier.clone();
+        let (win_id, win_pid) = (fg.window, fg.pid);
+        let t = std::thread::spawn(move || {
+            b2.wait();
+            capture::capture(gnome::NAME, win_id, win_pid)
+        });
+        barrier.wait();
+        let r1 = capture::capture(gnome::NAME, win_id, win_pid).expect("concurrent call 1 ok");
+        let r2 = t.join().unwrap().expect("concurrent call 2 ok");
+        assert!(r1.is_some() || r2.is_some(), "round {round}: at least one concurrent capture should succeed");
+    }
+    assert!(capture::capture(gnome::NAME, fg.window, fg.pid).unwrap().is_some(), "capture after concurrent calls must still work");
+    println!("concurrent capture check ok");
+
+    drop(red_cover);
+    drop(green);
+
+    // 4. XWayland SSD window (with server-side titlebar): client area only, titlebar & shadow cropped out.
+    let blue = spawn_win("x11", &["kairos-blue-x11", "480", "320", "20", "40", "220"]);
+    let fg_x = foreground_with_pid(&rx, blue.pid());
+    std::thread::sleep(Duration::from_millis(600));
+    let img_x = capture::capture(gnome::NAME, fg_x.window, fg_x.pid).unwrap().expect("captured XWayland window");
+    let total_x = img_x.rgb.len() / 3;
+    let blue_px = img_x.rgb.chunks_exact(3).filter(|p| p[2] > 180 && p[0] < 60 && p[1] < 80).count();
+    let top_row_blue = img_x.rgb[..(img_x.w as usize * 3)].chunks_exact(3).filter(|p| p[2] > 180 && p[0] < 60).count();
+    println!("XWayland SSD window: {}x{}, blue={blue_px}/{total_x}, top_row_blue={top_row_blue}/{}", img_x.w, img_x.h, img_x.w);
+    assert!(blue_px * 100 / total_x >= 95, "expected solid blue client area without titlebar/shadow, got {blue_px}/{total_x}");
+    assert!(top_row_blue * 100 / img_x.w as usize >= 90, "top row should be client content, not SSD titlebar");
+    drop(blue);
+
+    // 5. Optional 1080p/4K benchmark.
+    if run_bench {
+        for (label, w, h) in [("1080p", "1920", "1080"), ("4k", "3840", "2160")] {
+            let win = spawn_win("wayland", &[label, w, h, "40", "160", "220", "--frameless"]);
+            let fg_b = foreground_with_pid(&rx, win.pid());
+            std::thread::sleep(Duration::from_millis(700));
+            let _ = capture::capture(gnome::NAME, fg_b.window, fg_b.pid).unwrap();
+            let mut total_times = Vec::new();
+            let mut stall_times = Vec::new();
+            let mut last = None;
+            for _ in 0..5 {
+                let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let stop_p = stop.clone();
+                let env_p = env.clone();
+                let pinger = std::thread::spawn(move || {
+                    let conn = super::dbus::connect(&env_p).unwrap();
+                    let proxy = zbus::blocking::Proxy::new(&conn, "org.gnome.Shell", "/dev/obayy/Kairos", "dev.obayy.Kairos.Focus1").unwrap();
+                    let mut max_rtt = Duration::ZERO;
+                    while !stop_p.load(std::sync::atomic::Ordering::Relaxed) {
+                        let t = Instant::now();
+                        let _: (u32, String, String, u64) = proxy.call("GetWindow", &()).unwrap();
+                        max_rtt = max_rtt.max(t.elapsed());
+                    }
+                    max_rtt
+                });
+                std::thread::sleep(Duration::from_millis(5));
+                let t0 = Instant::now();
+                let got = capture::capture(gnome::NAME, fg_b.window, fg_b.pid).unwrap().expect("bench capture");
+                total_times.push(t0.elapsed());
+                stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                stall_times.push(pinger.join().unwrap());
+                last = Some(got);
+            }
+            let got = last.unwrap();
+            let total_b = got.rgb.len() / 3;
+            let match_b = got.rgb.chunks_exact(3).filter(|p| p[0] < 80 && p[1] > 120 && p[2] > 180).count();
+            println!("bench {label} ({w}x{h}) -> {}x{}, match={match_b}/{total_b}, total={total_times:?}, max_shell_stall={stall_times:?}", got.w, got.h);
+            assert!(got.w <= crate::frames::MAX_W);
+            assert!(match_b * 100 / total_b >= 95, "{label} color mismatch: {match_b}/{total_b}");
+            drop(win);
+        }
+    }
+
+    // 6. Fractional scaling (1.5x via Mutter DisplayConfig) where the GNOME version supports it.
+    let scaled = Command::new("python3")
+        .args([
+            "-c",
+            "import gi; gi.require_version('Gio', '2.0'); from gi.repository import Gio, GLib; \
+             c = Gio.bus_get_sync(Gio.BusType.SESSION, None); \
+             s = c.call_sync('org.gnome.Mutter.DisplayConfig', '/org/gnome/Mutter/DisplayConfig', 'org.gnome.Mutter.DisplayConfig', 'GetCurrentState', None, None, Gio.DBusCallFlags.NONE, 2000, None).unpack(); \
+             serial, monitors, logicals, props = s; \
+             conn = monitors[0][0][0]; mode = monitors[0][1][0][0]; \
+             scales = monitors[0][1][0][5]; \
+             pick = 1.5 if 1.5 in scales else (scales[-1] if scales else 1.0); \
+             print(f'scales={scales} pick={pick}'); \
+             c.call_sync('org.gnome.Mutter.DisplayConfig', '/org/gnome/Mutter/DisplayConfig', 'org.gnome.Mutter.DisplayConfig', 'ApplyMonitorsConfig', \
+             GLib.Variant('(uua(iiduba(ssa{sv}))a{sv})', (serial, 1, [(0, 0, float(pick), 0, True, [(conn, mode, {})])], {})), None, Gio.DBusCallFlags.NONE, 2000, None)",
+        ])
+        .output()
+        .unwrap();
+    println!("fractional scale setup: ok={} stdout={} stderr={}", scaled.status.success(), String::from_utf8_lossy(&scaled.stdout).trim(), String::from_utf8_lossy(&scaled.stderr).trim());
+    if scaled.status.success() {
+        std::thread::sleep(Duration::from_millis(500));
+        let purple = spawn_win("wayland", &["kairos-purple-scaled", "600", "400", "180", "30", "210", "--frameless"]);
+        let fg_s = foreground_with_pid(&rx, purple.pid());
+        std::thread::sleep(Duration::from_millis(600));
+        let img_s = capture::capture(gnome::NAME, fg_s.window, fg_s.pid).unwrap().expect("captured scaled window");
+        let total_s = img_s.rgb.len() / 3;
+        let purple_px = img_s.rgb.chunks_exact(3).filter(|p| p[0] > 140 && p[1] < 70 && p[2] > 170).count();
+        println!("scaled Wayland window: {}x{}, purple={purple_px}/{total_s}", img_s.w, img_s.h);
+        assert!(purple_px * 100 / total_s >= 95, "expected solid purple at fractional scale, got {purple_px}/{total_s}");
+        drop(purple);
+    }
+
+    gnome::set_frames_enabled(false);
+    assert!(!gate_file.exists(), "gate file must be removed after frames turn off");
+    assert!(run.is_alive());
+}
+
+#[test]
+#[ignore = "needs a headless GNOME Shell session with capture.js intentionally broken, see tests/linux-desktops/gnome.sh"]
+fn gnome_focus_survives_broken_capture() {
+    let helper = std::env::var("KAIROS_GNOME_WINDOW").expect("KAIROS_GNOME_WINDOW");
+    let env = session_env();
+    let (tx, rx) = mpsc::channel();
+    let run = gnome::start(&env, tx).expect("gnome-shell backend must still start when capture.js is broken");
+    assert_eq!(run.name, "gnome-shell");
+
+    let spawn_win = |title: &str| {
+        Client(
+            Command::new("python3")
+                .arg(&helper)
+                .args([title, "400", "300", "40", "180", "90", "--frameless"])
+                .env("GDK_BACKEND", "wayland")
+                .stdin(Stdio::null())
+                .spawn()
+                .unwrap_or_else(|e| panic!("cannot start {helper}: {e}")),
+        )
+    };
+
+    let a = spawn_win("kairos-broken-a");
+    let fg_a = foreground_with_pid(&rx, a.pid());
+    assert_eq!(fg_a.title, "kairos-broken-a");
+
+    // Calling capture must fail cleanly without taking down focus tracking.
+    gnome::set_frames_enabled(true);
+    let err = capture::capture(gnome::NAME, fg_a.window, fg_a.pid).unwrap_err();
+    println!("broken capture failed cleanly: {err:#}");
+
+    let b = spawn_win("kairos-broken-b");
+    let fg_b = foreground_with_pid(&rx, b.pid());
+    assert_eq!(fg_b.title, "kairos-broken-b");
+    assert!(run.is_alive());
+    gnome::set_frames_enabled(false);
 }
