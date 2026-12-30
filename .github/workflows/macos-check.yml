@@ -584,7 +584,6 @@ jobs:
           rm -rf "$exp"
           mkdir -p "$exp"
 
-          # Fresh temp signing cert for clean designated requirements.
           cat > "$exp/cert.cnf" <<'CNF'
           [req]
           distinguished_name = dn
@@ -613,220 +612,148 @@ jobs:
           orig_kc=$(security list-keychains -d user | tr -d '"')
           security list-keychains -d user -s "$kc" $orig_kc
 
+          grant_tcc() {
+            local service="$1" client="$2" client_type="$3" target="$4"
+            local req blob
+            req=$(codesign -d -r- "$target" 2>&1 | sed -n 's/^#* *designated => //p')
+            blob="$exp/csreq.bin"
+            rm -f "$blob"
+            csreq -r="$req" -b "$blob"
+            sudo python3 - "$TCC_DB" "$service" "$client" "$client_type" "$blob" <<'PY'
+          import sqlite3, sys, time
+          db_path, service, client, ctype, blob_path = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5]
+          with open(blob_path, "rb") as f:
+              csreq = f.read()
+          conn = sqlite3.connect(db_path)
+          cols = [r[1] for r in conn.execute("PRAGMA table_info(access)").fetchall()]
+          vals = {
+              "service": service, "client": client, "client_type": ctype,
+              "auth_value": 2, "auth_reason": 4, "auth_version": 1, "csreq": csreq,
+              "policy_id": None, "indirect_object_identifier_type": None,
+              "indirect_object_identifier": "UNUSED", "indirect_object_code_identity": None,
+              "flags": 0, "last_modified": int(time.time()),
+          }
+          use = [c for c in cols if c in vals]
+          conn.execute(f"INSERT OR REPLACE INTO access ({','.join(use)}) VALUES ({','.join('?' for _ in use)})", [vals[c] for c in use])
+          conn.commit()
+          conn.close()
+          PY
+          }
+
           cat > "$exp/probe.swift" <<'SWIFT'
           import CoreGraphics
           import Foundation
-          import ScreenCaptureKit
 
           let args = CommandLine.arguments
-          if args.count >= 3 && args[1] == "spawn" {
+          if args.count >= 4 && args[1] == "spawn" {
               let p = Process()
               p.executableURL = URL(fileURLWithPath: args[2])
-              p.arguments = ["ask"]
+              p.arguments = ["check", args[3]]
               try! p.run()
               p.waitUntilExit()
               exit(0)
           }
-          if args.count >= 3 && args[1] == "open" {
+          if args.count >= 4 && args[1] == "open" {
               let p = Process()
               p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-              p.arguments = ["-n", "-W", args[2], "--args", "ask"]
+              p.arguments = ["-n", "-W", args[2], "--args", "check", args[3]]
               try! p.run()
               p.waitUntilExit()
               exit(0)
           }
           let pre = CGPreflightScreenCaptureAccess()
-          let req = CGRequestScreenCaptureAccess()
-          let sem = DispatchSemaphore(value: 0)
-          var sckMsg = ""
-          SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly: true) { _, err in
-              if let e = err as NSError? { sckMsg = "\(e.domain):\(e.code)" } else { sckMsg = "ok" }
-              sem.signal()
+          let line = "exe=\(args[0]) bundle=\(Bundle.main.bundleIdentifier ?? "nil") preflight=\(pre)\n"
+          if args.count >= 3 {
+              try? line.write(toFile: args[2], atomically: true, encoding: .utf8)
           }
-          _ = sem.wait(timeout: .now() + 6)
-          print("exe=\(args[0]) bundle=\(Bundle.main.bundleIdentifier ?? "nil") pre=\(pre) req=\(req) sck=\(sckMsg)")
-          fflush(stdout)
-          Thread.sleep(forTimeInterval: 3)
+          print(line, terminator: "")
           SWIFT
-          swiftc "$exp/probe.swift" -o "$exp/probe-bin" -framework CoreGraphics -framework Foundation -framework ScreenCaptureKit
+          swiftc "$exp/probe.swift" -o "$exp/probe-bin" -framework CoreGraphics -framework Foundation
 
-          dump_tcc() {
-            echo "--- TCC.db kTCCServiceScreenCapture rows ($1) ---"
-            sudo python3 - "$TCC_DB" <<'PY'
-          import sqlite3, subprocess, sys, tempfile
-          conn = sqlite3.connect(sys.argv[1])
-          for svc, client, ctype, auth, csreq in conn.execute(
-              "SELECT service, client, client_type, auth_value, csreq FROM access WHERE service='kTCCServiceScreenCapture' ORDER BY last_modified"
-          ):
-              req_txt = "NULL"
-              if csreq:
-                  with tempfile.NamedTemporaryFile(suffix=".bin") as f:
-                      f.write(csreq)
-                      f.flush()
-                      out = subprocess.run(["csreq", "-r", f.name, "-t"], capture_output=True, text=True)
-                      req_txt = out.stdout.strip() or out.stderr.strip()
-              print(f"  client={client} type={ctype} auth={auth} csreq={req_txt}")
-          PY
-          }
-
-          # 4A: kairosd living inside KairosInApp.app/Contents/MacOS/kairosd, started by LaunchAgent.
-          app4a="$exp/KairosInApp.app"
-          mkdir -p "$app4a/Contents/MacOS"
-          cp "$exp/probe-bin" "$app4a/Contents/MacOS/kairos-app"
-          cp "$exp/probe-bin" "$app4a/Contents/MacOS/kairosd"
-          cat > "$app4a/Contents/Info.plist" <<PLIST
+          make_app() {
+            local dir="$1" id="$2" exe_name="$3" extra_exe="${4:-}"
+            mkdir -p "$dir/Contents/MacOS"
+            cp "$exp/probe-bin" "$dir/Contents/MacOS/$exe_name"
+            if [ -n "$extra_exe" ]; then cp "$exp/probe-bin" "$dir/Contents/MacOS/$extra_exe"; fi
+            cat > "$dir/Contents/Info.plist" <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0">
           <dict>
-            <key>CFBundleIdentifier</key><string>dev.obayy.kairos.app4a</string>
+            <key>CFBundleIdentifier</key><string>$id</string>
             <key>CFBundleName</key><string>Kairos</string>
             <key>CFBundleDisplayName</key><string>Kairos</string>
-            <key>CFBundleExecutable</key><string>kairos-app</string>
+            <key>CFBundleExecutable</key><string>$exe_name</string>
             <key>CFBundlePackageType</key><string>APPL</string>
             <key>LSMinimumSystemVersion</key><string>12.0</string>
           </dict>
           </plist>
           PLIST
-          codesign --force --sign "$cert_sha" --keychain "$kc" --identifier "dev.obayy.kairos.kairosd4a" --timestamp=none "$app4a/Contents/MacOS/kairosd"
-          codesign --force --sign "$cert_sha" --keychain "$kc" --identifier "dev.obayy.kairos.app4a" --timestamp=none "$app4a"
-          cat > "$exp/4a.plist" <<PLIST
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>Label</key><string>dev.obayy.kairos.exp4a</string>
-            <key>ProgramArguments</key><array><string>$app4a/Contents/MacOS/kairosd</string><string>ask</string></array>
-            <key>RunAtLoad</key><true/>
-            <key>ProcessType</key><string>Background</string>
-            <key>StandardOutPath</key><string>$OUT/exp4a.out</string>
-            <key>StandardErrorPath</key><string>$OUT/exp4a.err</string>
-          </dict>
-          </plist>
-          PLIST
-          launchctl bootout "gui/$uid/dev.obayy.kairos.exp4a" 2>/dev/null || true
-          launchctl bootstrap "gui/$uid" "$exp/4a.plist"
-          sleep 4
-          screencapture -x "$OUT/dialog-4a-in-app.png" || true
-          sleep 2
-          launchctl bootout "gui/$uid/dev.obayy.kairos.exp4a" 2>/dev/null || true
-          cat "$OUT/exp4a.out" "$OUT/exp4a.err" 2>/dev/null || true
-          dump_tcc "after 4A: LaunchAgent -> KairosInApp.app/Contents/MacOS/kairosd"
+            if [ -n "$extra_exe" ]; then
+              codesign --force --sign "$cert_sha" --keychain "$kc" --identifier "${id}.${extra_exe}" --timestamp=none "$dir/Contents/MacOS/$extra_exe"
+            fi
+            codesign --force --sign "$cert_sha" --keychain "$kc" --identifier "$id" --timestamp=none "$dir"
+          }
 
-          # 4B: bare LaunchAgent kairosd-parent spawns helper inside KairosHelper.app/Contents/MacOS/kairos-helper.
+          run_agent() {
+            local label="$1" out="$2" assoc="$3"
+            shift 3
+            rm -f "$out"
+            local plist="$exp/$label.plist"
+            {
+              echo '<?xml version="1.0" encoding="UTF-8"?>'
+              echo '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
+              echo '<plist version="1.0"><dict>'
+              echo "  <key>Label</key><string>$label</string>"
+              if [ -n "$assoc" ]; then
+                echo "  <key>AssociatedBundleIdentifiers</key><string>$assoc</string>"
+              fi
+              echo '  <key>ProgramArguments</key><array>'
+              for a in "$@"; do echo "    <string>$a</string>"; done
+              echo '  </array>'
+              echo '  <key>RunAtLoad</key><true/>'
+              echo '  <key>ProcessType</key><string>Background</string>'
+              echo '</dict></plist>'
+            } > "$plist"
+            launchctl bootout "gui/$uid/$label" 2>/dev/null || true
+            launchctl bootstrap "gui/$uid" "$plist"
+            for _ in $(seq 40); do [ -s "$out" ] && break; sleep 0.2; done
+            launchctl bootout "gui/$uid/$label" 2>/dev/null || true
+            cat "$out" 2>/dev/null || echo "(no output)"
+          }
+
+          # 4A: kairosd inside Kairos.app/Contents/MacOS/kairosd, grant ONLY to app bundle ID (type=0).
+          app4a="$exp/Kairos.app"
+          make_app "$app4a" "dev.obayy.kairos.app4a" "kairos-app" "kairosd"
+          grant_tcc kTCCServiceScreenCapture "dev.obayy.kairos.app4a" 0 "$app4a"
+          echo "4A (in-app kairosd, grant ONLY on app bundle ID dev.obayy.kairos.app4a):"
+          run_agent dev.obayy.kairos.exp4a "$exp/4a.out" "" "$app4a/Contents/MacOS/kairosd" check "$exp/4a.out"
+
+          # 4B-1: bare LaunchAgent spawns helper inside KairosHelper.app, grant ONLY on helper bundle ID.
           cp "$exp/probe-bin" "$exp/kairosd-parent4b"
           codesign --force --sign "$cert_sha" --keychain "$kc" --identifier "dev.obayy.kairos.parent4b" --timestamp=none "$exp/kairosd-parent4b"
           app4b="$exp/KairosHelper.app"
-          mkdir -p "$app4b/Contents/MacOS"
-          cp "$exp/probe-bin" "$app4b/Contents/MacOS/kairos-helper"
-          cat > "$app4b/Contents/Info.plist" <<PLIST
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>CFBundleIdentifier</key><string>dev.obayy.kairos.helper4b</string>
-            <key>CFBundleName</key><string>Kairos</string>
-            <key>CFBundleDisplayName</key><string>Kairos</string>
-            <key>CFBundleExecutable</key><string>kairos-helper</string>
-            <key>CFBundlePackageType</key><string>APPL</string>
-            <key>LSMinimumSystemVersion</key><string>12.0</string>
-          </dict>
-          </plist>
-          PLIST
-          codesign --force --sign "$cert_sha" --keychain "$kc" --identifier "dev.obayy.kairos.helper4b" --timestamp=none "$app4b"
-          cat > "$exp/4b.plist" <<PLIST
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>Label</key><string>dev.obayy.kairos.exp4b</string>
-            <key>ProgramArguments</key><array>
-              <string>$exp/kairosd-parent4b</string>
-              <string>spawn</string>
-              <string>$app4b/Contents/MacOS/kairos-helper</string>
-            </array>
-            <key>RunAtLoad</key><true/>
-            <key>ProcessType</key><string>Background</string>
-            <key>StandardOutPath</key><string>$OUT/exp4b.out</string>
-            <key>StandardErrorPath</key><string>$OUT/exp4b.err</string>
-          </dict>
-          </plist>
-          PLIST
-          launchctl bootout "gui/$uid/dev.obayy.kairos.exp4b" 2>/dev/null || true
-          launchctl bootstrap "gui/$uid" "$exp/4b.plist"
-          sleep 6
-          launchctl bootout "gui/$uid/dev.obayy.kairos.exp4b" 2>/dev/null || true
-          cat "$OUT/exp4b.out" "$OUT/exp4b.err" 2>/dev/null || true
-          dump_tcc "after 4B-spawn: bare LaunchAgent spawns KairosHelper.app/Contents/MacOS/kairos-helper"
+          make_app "$app4b" "dev.obayy.kairos.helper4b" "kairos-helper"
+          grant_tcc kTCCServiceScreenCapture "dev.obayy.kairos.helper4b" 0 "$app4b"
+          echo "4B-spawn-helper-granted (bare LaunchAgent -> Process() -> KairosHelper.app, grant ONLY on helper bundle):"
+          run_agent dev.obayy.kairos.exp4b1 "$exp/4b1.out" "" "$exp/kairosd-parent4b" spawn "$app4b/Contents/MacOS/kairos-helper" "$exp/4b1.out"
 
-          # 4B-open: bare LaunchAgent launches KairosHelper2.app via LaunchServices (`open -n -W`).
-          app4b2="$exp/KairosHelper2.app"
-          mkdir -p "$app4b2/Contents/MacOS"
-          cp "$exp/probe-bin" "$app4b2/Contents/MacOS/kairos-helper2"
-          cat > "$app4b2/Contents/Info.plist" <<PLIST
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>CFBundleIdentifier</key><string>dev.obayy.kairos.helper4b2</string>
-            <key>CFBundleName</key><string>Kairos</string>
-            <key>CFBundleDisplayName</key><string>Kairos</string>
-            <key>CFBundleExecutable</key><string>kairos-helper2</string>
-            <key>CFBundlePackageType</key><string>APPL</string>
-            <key>LSMinimumSystemVersion</key><string>12.0</string>
-          </dict>
-          </plist>
-          PLIST
-          codesign --force --sign "$cert_sha" --keychain "$kc" --identifier "dev.obayy.kairos.helper4b2" --timestamp=none "$app4b2"
-          cat > "$exp/4b2.plist" <<PLIST
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>Label</key><string>dev.obayy.kairos.exp4b2</string>
-            <key>ProgramArguments</key><array>
-              <string>$exp/kairosd-parent4b</string>
-              <string>open</string>
-              <string>$app4b2</string>
-            </array>
-            <key>RunAtLoad</key><true/>
-            <key>ProcessType</key><string>Background</string>
-            <key>StandardOutPath</key><string>$OUT/exp4b2.out</string>
-            <key>StandardErrorPath</key><string>$OUT/exp4b2.err</string>
-          </dict>
-          </plist>
-          PLIST
-          launchctl bootout "gui/$uid/dev.obayy.kairos.exp4b2" 2>/dev/null || true
-          launchctl bootstrap "gui/$uid" "$exp/4b2.plist"
-          sleep 6
-          launchctl bootout "gui/$uid/dev.obayy.kairos.exp4b2" 2>/dev/null || true
-          cat "$OUT/exp4b2.out" "$OUT/exp4b2.err" 2>/dev/null || true
-          dump_tcc "after 4B-open: bare LaunchAgent opens KairosHelper2.app via LaunchServices"
+          # 4B-2: bare LaunchAgent launches KairosHelper.app via LaunchServices (`open -n -W`), grant ONLY on helper bundle ID.
+          echo "4B-open-helper-granted (bare LaunchAgent -> open -n -W KairosHelper.app, grant ONLY on helper bundle):"
+          run_agent dev.obayy.kairos.exp4b2 "$exp/4b2.out" "" "$exp/kairosd-parent4b" open "$app4b" "$exp/4b2.out"
 
-          # 4C: bare LaunchAgent with AssociatedBundleIdentifiers pointing to dev.obayy.kairos.app4a.
+          # 4B-3: bare LaunchAgent spawns ungranted KairosHelper3.app, grant ONLY on bare parent path!
+          app4b3="$exp/KairosHelper3.app"
+          make_app "$app4b3" "dev.obayy.kairos.helper4b3" "kairos-helper3"
+          grant_tcc kTCCServiceScreenCapture "$exp/kairosd-parent4b" 1 "$exp/kairosd-parent4b"
+          echo "4B-spawn-parent-granted (bare LaunchAgent -> Process() -> KairosHelper3.app, grant ONLY on parent path):"
+          run_agent dev.obayy.kairos.exp4b3 "$exp/4b3.out" "" "$exp/kairosd-parent4b" spawn "$app4b3/Contents/MacOS/kairos-helper3" "$exp/4b3.out"
+
+          # 4C: bare LaunchAgent with AssociatedBundleIdentifiers pointing to granted dev.obayy.kairos.app4a.
           cp "$exp/probe-bin" "$exp/kairosd-assoc4c"
           codesign --force --sign "$cert_sha" --keychain "$kc" --identifier "dev.obayy.kairos.assoc4c" --timestamp=none "$exp/kairosd-assoc4c"
-          cat > "$exp/4c.plist" <<PLIST
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>Label</key><string>dev.obayy.kairos.exp4c</string>
-            <key>AssociatedBundleIdentifiers</key><string>dev.obayy.kairos.app4a</string>
-            <key>ProgramArguments</key><array><string>$exp/kairosd-assoc4c</string><string>ask</string></array>
-            <key>RunAtLoad</key><true/>
-            <key>ProcessType</key><string>Background</string>
-            <key>StandardOutPath</key><string>$OUT/exp4c.out</string>
-            <key>StandardErrorPath</key><string>$OUT/exp4c.err</string>
-          </dict>
-          </plist>
-          PLIST
-          launchctl bootout "gui/$uid/dev.obayy.kairos.exp4c" 2>/dev/null || true
-          launchctl bootstrap "gui/$uid" "$exp/4c.plist"
-          sleep 6
-          launchctl bootout "gui/$uid/dev.obayy.kairos.exp4c" 2>/dev/null || true
-          cat "$OUT/exp4c.out" "$OUT/exp4c.err" 2>/dev/null || true
-          dump_tcc "after 4C: bare LaunchAgent with AssociatedBundleIdentifiers"
+          echo "4C (bare LaunchAgent with AssociatedBundleIdentifiers=dev.obayy.kairos.app4a, grant ONLY on app4a):"
+          run_agent dev.obayy.kairos.exp4c "$exp/4c.out" "dev.obayy.kairos.app4a" "$exp/kairosd-assoc4c" check "$exp/4c.out"
 
           security list-keychains -d user -s $orig_kc
           security delete-keychain "$kc"

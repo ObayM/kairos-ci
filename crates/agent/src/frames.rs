@@ -673,7 +673,7 @@ fn watch_grant(dir: PathBuf, status: Shared) {
             diag!("kairosd: screen recording permission is still missing after restart, not restarting again");
         }
         GrantWatch::Watch => {
-            let _ = thread::Builder::new().name("frames-grant").spawn(move || loop {
+            let _ = thread::Builder::new().name("frames-grant".into()).spawn(move || loop {
                 thread::sleep(GRANT_POLL);
                 if !on() {
                     continue;
