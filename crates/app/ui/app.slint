@@ -716,6 +716,7 @@ export component App inherits Window {
     callback hover(int);
     callback step-day(int);
     callback step-week(int);
+    callback device-opened;
 
     title: "Kairos";
     icon: root.window-icon;
@@ -886,7 +887,7 @@ export component App inherits Window {
                 Tab { text: "Today"; current: root.tab == 0; clicked => { root.tab = 0; } }
                 Tab { text: "Week"; current: root.tab == 1; clicked => { root.tab = 1; } }
                 if root.has-frames: Tab { text: "Frames"; current: root.tab == 4; clicked => { root.tab = 4; root.frames-opened(); } }
-                Tab { text: "This device"; current: root.tab == 2; clicked => { root.tab = 2; } }
+                Tab { text: "This device"; current: root.tab == 2; clicked => { root.tab = 2; root.device-opened(); } }
                 Tab { text: "Settings"; current: root.tab == 3; clicked => { root.tab = 3; root.settings-opened(); } }
                 Rectangle { }
             }

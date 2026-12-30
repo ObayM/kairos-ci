@@ -100,6 +100,10 @@ pub fn run(on_frames: bool) -> Result<()> {
             }
         }
     });
+    app.on_device_opened({
+        let weak = app.as_weak();
+        move || load_tools(weak.clone())
+    });
     settings::wire(&app);
     frames::wire(&app);
     app.window().on_close_requested(|| {
@@ -129,6 +133,9 @@ pub fn run(on_frames: bool) -> Result<()> {
         move || {
             if with(|s| s.week.is_none()) {
                 load_week(weak.clone());
+            }
+            if weak.upgrade().is_some_and(|a| a.get_tab() == 2) {
+                load_tools(weak.clone());
             }
         }
     });

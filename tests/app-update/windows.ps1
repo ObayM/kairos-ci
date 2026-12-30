@@ -61,7 +61,8 @@ try {
 
   Latest 0.2.2; WaitFor 90 '0.2.2/0.2.2' { All }; Is 'a broken update goes in, with the window open again' (All) '0.2.2/0.2.2'
   WaitFor 180 '0.2.1/0.2.1' { All }; Is 'and all three come back' (All) '0.2.1/0.2.1'
-  Is 'the window is still open' (Windows).Id $open
+  # kairosd runs the app for a moment when it starts, to see that it works.
+  WaitFor 10 "$open" { "$((Windows).Id)" }; Is 'the window is still open' (Windows).Id $open
   Is 'the broken one is skipped' (Get-Content "$data\update-skip" -Raw).Trim() '0.2.2'
   Stop-Process -Id $open
 
