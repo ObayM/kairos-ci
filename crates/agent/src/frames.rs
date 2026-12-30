@@ -332,6 +332,17 @@ pub fn on() -> bool {
     APPS_ON.lock().unwrap_or_else(|e| e.into_inner()).is_some()
 }
 
+/// Non-prompting check of why frames cannot capture right now, None while frames are off or allowed.
+pub fn access_issue() -> Option<platform::CaptureAccess> {
+    if !on() {
+        return None;
+    }
+    match platform::capture_access() {
+        platform::CaptureAccess::Allowed => None,
+        other => Some(other),
+    }
+}
+
 /// The frames page, while frames are on or there are pictures left to look at and delete.
 pub fn page_url(dir: &Path) -> Option<String> {
     page::url().filter(|_| on() || frames_kept(dir))
@@ -423,7 +434,11 @@ fn poll(dir: PathBuf) {
         }
         match ask(&acct, client.get()) {
             Ok((settings, want)) => {
+                let turned_on = !on() && settings.is_some();
                 set(&dir, settings);
+                if turned_on {
+                    let _ = platform::request_capture_access();
+                }
                 told = None;
                 if !want.is_empty() {
                     match share::send(&acct, client.get(), &dir, &shared(), &want) {
@@ -583,6 +598,7 @@ impl Taker {
         let Some(extra) = apps_on() else {
             self.seen.clear();
             self.trail = Trail::default();
+            crate::status::set(status, |s| s.frames_access = None);
             return true;
         };
         let Some((t, app, backend)) = Taker::ready(status, ts, &extra) else {
@@ -594,6 +610,9 @@ impl Taker {
             Ok(Some(img)) => img,
             Ok(None) => return true,
             Err(e) => {
+                if let Some(blocked) = e.downcast_ref::<platform::CaptureBlocked>() {
+                    crate::status::set(status, |s| s.frames_access = Some(blocked.0));
+                }
                 let e = format!("{e:#}");
                 if self.told.as_ref() != Some(&e) {
                     diag!("kairosd: could not take a frame: {e}");
@@ -602,6 +621,7 @@ impl Taker {
                 return true;
             }
         };
+        crate::status::set(status, |s| s.frames_access = None);
         self.told = None;
         let change = self.seen.iter().find(|(w, _)| *w == t.window).and_then(|(_, before)| change(before, &img));
         let picture = if change == Some(0.0) {
@@ -982,5 +1002,33 @@ mod tests {
         set(&dir, None);
         assert!(apps_on().is_none() && shared().is_empty() && !settings_file(&dir).exists());
         assert_eq!(making_app("blender", "Blender"), None, "frames off");
+    }
+
+    #[test]
+    fn missing_permission_records_status_and_keeps_no_picture() {
+        let _g = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("kairos-frames-denied-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let status = crate::status::shared();
+        status.write().unwrap().focus = "cgwindowlist";
+        let (tx, rx) = std::sync::mpsc::channel();
+        fn denied(_: &str, _: u64, _: u32) -> Result<Option<Image>> {
+            Err(platform::CaptureBlocked(platform::CaptureAccess::Denied).into())
+        }
+        let mut taker = Taker::new(dir.clone(), denied, here, often);
+        let ts = 1_800_000_000.0;
+        set(&dir, Some(Settings::default()));
+        set_target(Some(Target { since: ts - 10.0, ..t("krita", "org.kde.krita", Class::Making, None) }));
+        saw_input(ts);
+        assert!(taker.tick(&status, &tx, ts));
+        assert_eq!(status.read().unwrap().frames_access, Some(platform::CaptureAccess::Denied));
+        assert!(rx.try_recv().is_err(), "no frame event emitted when permission is missing");
+        assert!(!day_dir(&dir, ts).exists(), "no picture written when permission is missing");
+        set(&dir, None);
+        assert!(taker.tick(&status, &tx, ts + 1.0));
+        assert_eq!(status.read().unwrap().frames_access, None);
+        set_target(None);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

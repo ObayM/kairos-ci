@@ -1,6 +1,9 @@
 // Focus polls CGWindowList: NSWorkspace.frontmostApplication goes stale without NSApplication and lags even with it.
+mod capture;
 mod front;
 mod procs;
+
+pub use capture::{capture, capture_access, pointer, pointer_every, request_capture_access};
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;

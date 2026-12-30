@@ -44,6 +44,9 @@ pub struct Status {
     /// The tray offers the frames page while frames are on.
     #[serde(skip)]
     pub frames: bool,
+    /// Why frames can't take pictures right now (missing permission or older macOS).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frames_access: Option<crate::platform::CaptureAccess>,
     /// From when to when Kairos was off, while the tray says so.
     #[serde(skip)]
     pub was_off: Option<(f64, f64)>,

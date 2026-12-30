@@ -23,7 +23,7 @@ mod windows_capture;
 pub use linux::{capture, classify, godot_holds, pointer, pointer_every, process_cwd, spawn};
 #[cfg(target_os = "macos")]
 #[allow(unused_imports)]
-pub use macos::{classify, godot_holds, process_cwd, spawn};
+pub use macos::{capture, capture_access, classify, godot_holds, pointer, pointer_every, process_cwd, request_capture_access, spawn};
 #[cfg(windows)]
 #[allow(unused_imports)]
 pub use windows::{classify, godot_holds, process_cwd, spawn, wsl_processes};
@@ -36,20 +36,38 @@ pub(crate) use windows::idle_ms;
 #[cfg(windows)]
 pub use windows_capture::{capture, pointer, pointer_every};
 
-/// A picture of the window in front for frames, None when `window` of `pid` is no longer in front.
-#[cfg(target_os = "macos")]
-pub fn capture(_backend: &str, _window: u64, _pid: u32) -> anyhow::Result<Option<crate::frames::Image>> {
-    anyhow::bail!("frames don't work on macOS yet")
+/// Whether this process can capture window pictures right now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CaptureAccess {
+    Allowed,
+    Denied,
+    Unsupported,
 }
 
-#[cfg(target_os = "macos")]
-pub fn pointer(_backend: &str, _window: u64, _pid: u32) -> Option<crate::frames::Spot> {
-    None
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CaptureBlocked(pub CaptureAccess);
+
+impl std::fmt::Display for CaptureBlocked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.0 {
+            CaptureAccess::Allowed => f.write_str("allowed"),
+            CaptureAccess::Denied => f.write_str("screen recording permission is missing"),
+            CaptureAccess::Unsupported => f.write_str("frames need macOS 14 or newer"),
+        }
+    }
 }
 
-#[cfg(target_os = "macos")]
-pub fn pointer_every(_backend: &str) -> Option<std::time::Duration> {
-    None
+impl std::error::Error for CaptureBlocked {}
+
+#[cfg(not(target_os = "macos"))]
+pub fn capture_access() -> CaptureAccess {
+    CaptureAccess::Allowed
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn request_capture_access() -> CaptureAccess {
+    CaptureAccess::Allowed
 }
 
 /// Turns idle-time readings into the instant of the newest input, once for each reading that shows new input.

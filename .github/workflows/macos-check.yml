@@ -32,7 +32,120 @@ jobs:
       - name: backend against real apps
         if: ${{ !cancelled() }}
         timeout-minutes: 4
-        run: cargo test -p kairos-agent --locked -- --ignored --nocapture --test-threads=1
+        env:
+          KAIROS_FRAME_OUT_DIR: ${{ runner.temp }}/frames-out
+        run: |
+          mkdir -p "$KAIROS_FRAME_OUT_DIR"
+          system_profiler SPDisplaysDataType || true
+          cargo test -p kairos-agent --locked -- --ignored --nocapture --test-threads=1
+      - name: macOS Screen Recording permission and dialog probes
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        env:
+          OUT: ${{ runner.temp }}/frames-out
+        run: |
+          set -eu
+          mkdir -p "$OUT"
+          cat > "$RUNNER_TEMP/probe.swift" <<'EOF'
+          import AppKit
+          import CoreGraphics
+          import ScreenCaptureKit
+
+          let mode = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "check"
+          let outPath = CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : ""
+          var lines: [String] = []
+          func log(_ s: String) {
+              lines.append(s)
+              print(s)
+              fflush(stdout)
+          }
+
+          let preBefore = CGPreflightScreenCaptureAccess()
+          log("mode=\(mode) bundleId=\(Bundle.main.bundleIdentifier ?? "nil") exe=\(CommandLine.arguments[0]) preflight_before=\(preBefore)")
+
+          if mode == "request" || mode == "sck" {
+              let req = CGRequestScreenCaptureAccess()
+              log("CGRequestScreenCaptureAccess=\(req) preflight_after_req=\(CGPreflightScreenCaptureAccess())")
+          }
+          if mode == "sck" || mode == "sck-only" {
+              let sem = DispatchSemaphore(value: 0)
+              SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly: true) { content, error in
+                  if let err = error as NSError? {
+                      log("SCShareableContent error: domain=\(err.domain) code=\(err.code) desc=\(err.localizedDescription)")
+                  } else if let c = content {
+                      log("SCShareableContent ok: windows=\(c.windows.count)")
+                  }
+                  sem.signal()
+              }
+              _ = sem.wait(timeout: .now() + 8)
+          }
+          if !outPath.is_empty {
+              try? lines.joined(separator: "\n").write(toFile: outPath, atomically: true, encoding: .utf8)
+          }
+          if mode == "request" || mode == "sck" {
+              Thread.sleep(forTimeInterval: 5)
+          }
+          EOF
+          swiftc "$RUNNER_TEMP/probe.swift" -o "$RUNNER_TEMP/kairosd" -framework AppKit -framework CoreGraphics -framework ScreenCaptureKit
+
+          echo "=== 1. Runner shell preflight ==="
+          "$RUNNER_TEMP/kairosd" check
+
+          echo "=== 2. Bare binary via LaunchAgent (same shape as kairosd) ==="
+          uid=$(id -u)
+          plist="$RUNNER_TEMP/dev.obayy.kairos.probe.plist"
+          cat > "$plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>Label</key><string>dev.obayy.kairos.probe</string>
+            <key>ProgramArguments</key><array>
+              <string>$RUNNER_TEMP/kairosd</string>
+              <string>sck</string>
+              <string>$OUT/probe-launchd.txt</string>
+            </array>
+            <key>RunAtLoad</key><true/>
+            <key>ProcessType</key><string>Background</string>
+            <key>StandardOutPath</key><string>$OUT/probe-launchd.stdout</string>
+            <key>StandardErrorPath</key><string>$OUT/probe-launchd.stderr</string>
+          </dict>
+          </plist>
+          PLIST
+          launchctl bootout "gui/$uid/dev.obayy.kairos.probe" 2>/dev/null || true
+          launchctl bootstrap "gui/$uid" "$plist"
+          sleep 3
+          screencapture -x "$OUT/dialog-launchd.png" || true
+          sleep 4
+          launchctl bootout "gui/$uid/dev.obayy.kairos.probe" 2>/dev/null || true
+          cat "$OUT/probe-launchd.txt" "$OUT/probe-launchd.stdout" "$OUT/probe-launchd.stderr" 2>/dev/null || true
+
+          echo "=== 3. Fresh .app bundle (Kairos.app shape) ==="
+          app="$RUNNER_TEMP/Kairos.app"
+          rm -rf "$app"
+          mkdir -p "$app/Contents/MacOS"
+          cp "$RUNNER_TEMP/kairosd" "$app/Contents/MacOS/kairos-app"
+          cat > "$app/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleIdentifier</key><string>dev.obayy.kairos.app.probe</string>
+            <key>CFBundleName</key><string>Kairos</string>
+            <key>CFBundleDisplayName</key><string>Kairos</string>
+            <key>CFBundleExecutable</key><string>kairos-app</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>LSMinimumSystemVersion</key><string>12.0</string>
+          </dict>
+          </plist>
+          PLIST
+          codesign --force --sign - --identifier dev.obayy.kairos.app.probe "$app"
+          open -n "$app" --args sck "$OUT/probe-app.txt"
+          sleep 3
+          screencapture -x "$OUT/dialog-app.png" || true
+          sleep 4
+          cat "$OUT/probe-app.txt" 2>/dev/null || true
+          ls -la "$OUT"
       - name: kairosd records focus and presence
         if: ${{ !cancelled() }}
         timeout-minutes: 2
@@ -155,6 +268,13 @@ jobs:
           grep -q "Signed in as ada on http://127.0.0.1:8765" "$RUNNER_TEMP/login.out"
           grep -q kd_mac "$KAIROS_DIR/account.json"
           grep "/me?connected=1" "$RUNNER_TEMP/fake.log" | grep -q Safari
+      - name: frames and permission artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-frames-artifacts
+          path: ${{ runner.temp }}/frames-out
+          if-no-files-found: ignore
       - name: screen when the browser check failed
         if: failure()
         uses: actions/upload-artifact@v4
