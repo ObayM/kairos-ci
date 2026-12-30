@@ -122,14 +122,26 @@ has_extension() {
 
 wait_for has_extension || { echo "extension did not come up on D-Bus ($PHASE)"; exit 1; }
 
-# Verify extension state and no load errors from GNOME Shell.
-EXT_INFO=$(gnome-extensions info kairos-focus@obayy.dev 2>&1)
-echo "$EXT_INFO"
-echo "$EXT_INFO" | grep -Eq 'State: (ACTIVE|ENABLED)' || { echo "extension not active/enabled"; exit 1; }
-if echo "$EXT_INFO" | grep -qi 'Error:'; then
-  echo "extension reported an error"
-  exit 1
-fi
+# Verify extension state and no load errors directly from GNOME Shell's own Extensions D-Bus interface.
+# (gnome-extensions CLI talks to org.gnome.Shell.Extensions service which may not be installed in minimal containers.)
+python3 - <<'PY'
+import sys, gi
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib
+c = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+res = c.call_sync(
+    "org.gnome.Shell", "/org/gnome/Shell", "org.gnome.Shell.Extensions",
+    "GetExtensionInfo", GLib.Variant("(s)", ("kairos-focus@obayy.dev",)),
+    None, Gio.DBusCallFlags.NONE, 2000, None,
+)
+info = res.unpack()[0]
+state = info.get("state")
+err = info.get("error", "")
+print(f"extension info: uuid={info.get('uuid')} state={state} error={err!r}")
+# ExtensionState.ENABLED / ACTIVE == 1 across GNOME 40..51.
+if state != 1 or err:
+    sys.exit(1)
+PY
 if grep -i 'kairos-focus' "$LOG" | grep -iE 'error|exception|failed' >/dev/null 2>&1; then
   echo "shell log contained extension error:"
   grep -i 'kairos-focus' "$LOG"
