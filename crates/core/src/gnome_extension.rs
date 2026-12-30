@@ -200,10 +200,11 @@ mod tests {
         assert!(modern_meta.contains("\"45\"") && !modern_meta.contains("\"44\""));
         assert!(legacy_meta.contains("\"40\"") && !legacy_meta.contains("\"45\""));
         // Entry points must only import Gio (and Extension) at load time so a capture break cannot break focus.
-        for bad in ["Clutter", "Cogl", "Shell", "GioUnix"] {
-            assert!(!modern_js.contains(bad), "modern extension.js should not reference {bad}");
-            assert!(!legacy_js.contains(bad), "legacy extension.js should not reference {bad}");
-        }
+        let modern_imports: Vec<&str> = modern_js.lines().filter(|l| l.starts_with("import ")).collect();
+        assert_eq!(modern_imports.len(), 2, "{modern_imports:?}");
+        assert!(modern_imports[0].contains("gi://Gio") && modern_imports[1].contains("extension.js"));
+        let legacy_gi: Vec<&str> = legacy_js.lines().filter(|l| l.contains("imports.gi")).collect();
+        assert_eq!(legacy_gi, ["const {Gio} = imports.gi;"]);
     }
 
     #[test]
