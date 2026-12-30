@@ -13,8 +13,10 @@ const LIMIT: Duration = Duration::from_secs(10);
 pub const UUID: &str = "kairos-focus@obayy.dev";
 
 const MODERN_EXTENSION: &str = include_str!("../../../packaging/gnome-extension/modern/extension.js");
+const MODERN_CAPTURE: &str = include_str!("../../../packaging/gnome-extension/modern/capture.js");
 const MODERN_METADATA: &str = include_str!("../../../packaging/gnome-extension/modern/metadata.json");
 const LEGACY_EXTENSION: &str = include_str!("../../../packaging/gnome-extension/legacy/extension.js");
+const LEGACY_CAPTURE: &str = include_str!("../../../packaging/gnome-extension/legacy/capture.js");
 const LEGACY_METADATA: &str = include_str!("../../../packaging/gnome-extension/legacy/metadata.json");
 
 /// GNOME 45 moved extensions to ES modules; 40 to 44 use the legacy `init()` entry point.
@@ -34,10 +36,18 @@ impl Variant {
         }
     }
 
-    fn files(self) -> [(&'static str, &'static str); 2] {
+    fn files(self) -> [(&'static str, &'static str); 3] {
         match self {
-            Variant::Modern => [("extension.js", MODERN_EXTENSION), ("metadata.json", MODERN_METADATA)],
-            Variant::Legacy => [("extension.js", LEGACY_EXTENSION), ("metadata.json", LEGACY_METADATA)],
+            Variant::Modern => [
+                ("extension.js", MODERN_EXTENSION),
+                ("capture.js", MODERN_CAPTURE),
+                ("metadata.json", MODERN_METADATA),
+            ],
+            Variant::Legacy => [
+                ("extension.js", LEGACY_EXTENSION),
+                ("capture.js", LEGACY_CAPTURE),
+                ("metadata.json", LEGACY_METADATA),
+            ],
         }
     }
 }
@@ -180,13 +190,20 @@ mod tests {
 
     #[test]
     fn each_variant_ships_its_own_entry_point_and_matching_metadata() {
-        let [(_, modern_js), (_, modern_meta)] = Variant::Modern.files();
-        let [(_, legacy_js), (_, legacy_meta)] = Variant::Legacy.files();
+        let [(_, modern_js), (_, modern_cap), (_, modern_meta)] = Variant::Modern.files();
+        let [(_, legacy_js), (_, legacy_cap), (_, legacy_meta)] = Variant::Legacy.files();
         assert!(modern_js.contains("export default class"));
         assert!(legacy_js.contains("function init()"));
+        assert!(modern_cap.contains("export class WindowCapture"));
+        assert!(legacy_cap.contains("var WindowCapture = class WindowCapture"));
         assert!(modern_meta.contains(UUID) && legacy_meta.contains(UUID));
         assert!(modern_meta.contains("\"45\"") && !modern_meta.contains("\"44\""));
         assert!(legacy_meta.contains("\"40\"") && !legacy_meta.contains("\"45\""));
+        // Entry points must only import Gio (and Extension) at load time so a capture break cannot break focus.
+        for bad in ["Clutter", "Cogl", "Shell", "GioUnix"] {
+            assert!(!modern_js.contains(bad), "modern extension.js should not reference {bad}");
+            assert!(!legacy_js.contains(bad), "legacy extension.js should not reference {bad}");
+        }
     }
 
     #[test]
@@ -225,6 +242,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         write_files(&dir, Variant::Legacy).unwrap();
         assert_eq!(fs::read_to_string(dir.join("extension.js")).unwrap(), LEGACY_EXTENSION);
+        assert_eq!(fs::read_to_string(dir.join("capture.js")).unwrap(), LEGACY_CAPTURE);
         assert_eq!(fs::read_to_string(dir.join("metadata.json")).unwrap(), LEGACY_METADATA);
         let _ = fs::remove_dir_all(&dir);
     }
@@ -238,6 +256,7 @@ mod tests {
         fs::write(dir.join("metadata.json"), MODERN_METADATA).unwrap();
         assert!(refresh_files(&dir, Variant::Modern).unwrap());
         assert_eq!(fs::read_to_string(dir.join("extension.js")).unwrap(), MODERN_EXTENSION);
+        assert_eq!(fs::read_to_string(dir.join("capture.js")).unwrap(), MODERN_CAPTURE);
         assert!(!refresh_files(&dir, Variant::Modern).unwrap(), "nothing to do the second time");
         let _ = fs::remove_dir_all(&dir);
     }
