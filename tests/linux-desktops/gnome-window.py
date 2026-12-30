@@ -10,9 +10,9 @@ def main():
     title = sys.argv[1]
     width = int(sys.argv[2])
     height = int(sys.argv[3])
-    r = int(sys.argv[4]) / 255.0
-    g = int(sys.argv[5]) / 255.0
-    b = int(sys.argv[6]) / 255.0
+    r = int(sys.argv[4])
+    g = int(sys.argv[5])
+    b = int(sys.argv[6])
     flags = set(sys.argv[7:])
 
     wtype = Gtk.WindowType.POPUP if "--popup" in flags else Gtk.WindowType.TOPLEVEL
@@ -28,18 +28,22 @@ def main():
     elif "--at" in flags:
         win.move(120, 90)
 
-    area = Gtk.DrawingArea()
-    area.set_size_request(width, height)
+    css = Gtk.CssProvider()
+    css.load_from_data(
+        f"window, .fill {{ background-color: rgb({r}, {g}, {b}); background-image: none; border: none; box-shadow: none; }}".encode()
+    )
+    Gtk.StyleContext.add_provider_for_screen(
+        Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+    )
 
-    def on_draw(_widget, cr):
-        cr.set_source_rgb(r, g, b)
-        cr.paint()
-        return False
-
-    area.connect("draw", on_draw)
-    win.add(area)
+    box = Gtk.Box()
+    box.get_style_context().add_class("fill")
+    box.set_size_request(width, height)
+    win.add(box)
     win.connect("destroy", Gtk.main_quit)
     win.show_all()
+    if "--popup" not in flags:
+        win.present()
     Gtk.main()
 
 

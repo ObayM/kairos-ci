@@ -29,6 +29,7 @@ gsettings set org.gnome.shell disable-user-extensions false
 gsettings set org.gnome.shell enabled-extensions "['kairos-focus@obayy.dev']"
 gsettings set org.gnome.shell disable-extension-version-validation true 2>/dev/null || true
 gsettings set org.gnome.shell welcome-dialog-last-shown-version '99.0' 2>/dev/null || true
+gsettings set org.gnome.desktop.interface enable-animations false 2>/dev/null || true
 
 export LIBGL_ALWAYS_SOFTWARE=1
 export GALLIUM_DRIVER=llvmpipe
@@ -52,6 +53,11 @@ has_extension() {
 }
 
 wait_for has_extension || { echo "extension did not come up on D-Bus"; exit 1; }
+
+# GNOME Shell starts in the Activities overview, where new windows stay unfocused until overview closes.
+dbus-send --session --print-reply --dest=org.gnome.Shell /org/gnome/Shell \
+  org.freedesktop.DBus.Properties.Set string:org.gnome.Shell string:OverviewActive variant:boolean:false >/dev/null 2>&1 || true
+sleep 0.5
 
 WAYLAND_DISPLAY=$(ls "$XDG_RUNTIME_DIR" | grep -E '^wayland-[0-9]+$' | head -n 1)
 export WAYLAND_DISPLAY
