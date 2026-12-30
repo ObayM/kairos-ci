@@ -41,6 +41,8 @@ const INPUT_WITHIN: f64 = 30.0;
 const POLL_FIRST: Duration = Duration::from_secs(20);
 const POLL_EVERY: Duration = Duration::from_secs(5 * 60);
 const GRANT_POLL: Duration = Duration::from_secs(5);
+const GRANT_POLL_SLOW: Duration = Duration::from_secs(60);
+const GRANT_FAST_FOR: Duration = Duration::from_secs(10 * 60);
 const RESTARTED_MARKER: &str = "frames-restarted";
 const KEEP_DAYS: i64 = 30;
 const SETTINGS_FILE: &str = "frames.json";
@@ -677,18 +679,27 @@ fn watch_grant(dir: PathBuf, status: Shared) {
             diag!("kairosd: screen recording permission is still missing after restart, not restarting again");
         }
         GrantWatch::Watch => {
-            let _ = thread::Builder::new().name("frames-grant".into()).spawn(move || loop {
-                thread::sleep(GRANT_POLL);
-                if !on() {
-                    continue;
-                }
-                crate::status::set(&status, |s| s.frames_access = Some(platform::CaptureAccess::Denied));
-                if platform::preflight_in_child() {
-                    let old_preflight = !platform::capture_preflight_denied();
-                    let _ = fs::write(&marker, "");
-                    diag!("kairosd: screen recording granted (old process preflight={old_preflight}, child preflight=true)");
-                    crate::update::restart_self(&dir, "screen recording permission granted");
-                    return;
+            let _ = thread::Builder::new().name("frames-grant".into()).spawn(move || {
+                let mut since: Option<Instant> = None;
+                loop {
+                    let wait = match since {
+                        Some(at) if at.elapsed() >= GRANT_FAST_FOR => GRANT_POLL_SLOW,
+                        _ => GRANT_POLL,
+                    };
+                    thread::sleep(wait);
+                    if !on() {
+                        since = None;
+                        continue;
+                    }
+                    since.get_or_insert_with(Instant::now);
+                    crate::status::set(&status, |s| s.frames_access = Some(platform::CaptureAccess::Denied));
+                    if platform::preflight_in_child() {
+                        let old_preflight = !platform::capture_preflight_denied();
+                        let _ = fs::write(&marker, "");
+                        diag!("kairosd: screen recording granted (old process preflight={old_preflight}, child preflight=true)");
+                        crate::update::restart_self(&dir, "screen recording permission granted");
+                        return;
+                    }
                 }
             });
         }
