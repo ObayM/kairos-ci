@@ -216,7 +216,7 @@ api_key = {{ k }}</pre>
     {% if let Some(f) = frames %}
     <div class="card px" id="frames">
       <h3>Frames</h3>
-      <p class="muted">Every 30 seconds while you work in Blender, Krita, KiCad or another app you make things in, Kairos keeps a small picture of that app's window on your device. Never your whole screen, a browser, an editor or a chat. Only a fingerprint of each picture leaves your device, unless you share its project. Linux and Windows for now.</p>
+      <p class="muted">Every 30 seconds while you work in Blender, Krita, KiCad or another app you make things in, Kairos keeps a small picture of that app's window on your device. Never your whole screen, a browser, an editor or a chat. Only a fingerprint of each picture leaves your device, unless you share its project.</p>
       {% if f.on %}
         <form class="form" method="post" action="/settings/frames">
           <input type="hidden" name="csrf" value="{{ base.csrf }}">

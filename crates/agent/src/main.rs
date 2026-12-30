@@ -236,6 +236,11 @@ fn main() -> ExitCode {
         println!("kairosd {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
+    if std::env::args().nth(1).as_deref() == Some("--preflight-capture") {
+        let allowed = platform::capture_access() == platform::CaptureAccess::Allowed;
+        println!("{}", if allowed { "allowed" } else { "denied" });
+        return if allowed { ExitCode::SUCCESS } else { ExitCode::from(1) };
+    }
     if std::env::args().nth(1).as_deref() == Some("--watch-update") {
         update::watch(std::env::args().nth(2).as_deref());
         return ExitCode::SUCCESS;

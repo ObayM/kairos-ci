@@ -21,11 +21,14 @@ mod windows_capture;
 #[cfg(target_os = "linux")]
 #[allow(unused_imports)]
 pub use linux::{
-    capture, classify, display_env, frames_needs_relogin, godot_holds, pointer, pointer_every, process_cwd, set_frames_enabled, spawn,
+    capture, capture_access, classify, display_env, godot_holds, pointer, pointer_every, process_cwd, set_frames_enabled, spawn,
 };
 #[cfg(target_os = "macos")]
 #[allow(unused_imports)]
-pub use macos::{classify, godot_holds, process_cwd, spawn};
+pub use macos::{
+    capture, capture_access, capture_preflight_denied, classify, godot_holds, pointer, pointer_every,
+    preflight_in_child, process_cwd, request_capture_access, spawn,
+};
 #[cfg(windows)]
 #[allow(unused_imports)]
 pub use windows::{classify, godot_holds, process_cwd, spawn, wsl_processes};
@@ -41,25 +44,54 @@ pub use windows_capture::{capture, pointer, pointer_every};
 #[cfg(not(target_os = "linux"))]
 pub fn set_frames_enabled(_on: bool) {}
 
-#[cfg(not(target_os = "linux"))]
-pub fn frames_needs_relogin() -> bool {
+/// Whether this process can capture window pictures right now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CaptureAccess {
+    Allowed,
+    /// macOS wants the person to allow it first.
+    Denied,
+    /// GNOME still runs the extension of an older Kairos until the next login.
+    Relogin,
+    /// The macOS or GNOME version is too old.
+    Unsupported,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CaptureBlocked(pub CaptureAccess);
+
+impl std::fmt::Display for CaptureBlocked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.0 {
+            CaptureAccess::Allowed => f.write_str("allowed"),
+            CaptureAccess::Denied => f.write_str("screen recording permission is missing"),
+            CaptureAccess::Relogin => f.write_str("the running GNOME extension is from an older Kairos; log out and back in once"),
+            CaptureAccess::Unsupported if cfg!(target_os = "macos") => f.write_str("frames need macOS 14 or newer"),
+            CaptureAccess::Unsupported => f.write_str("frames aren't supported on this GNOME version"),
+        }
+    }
+}
+
+impl std::error::Error for CaptureBlocked {}
+
+#[cfg(windows)]
+pub fn capture_access() -> CaptureAccess {
+    CaptureAccess::Allowed
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn capture_preflight_denied() -> bool {
     false
 }
 
-/// A picture of the window in front for frames, None when `window` of `pid` is no longer in front.
-#[cfg(target_os = "macos")]
-pub fn capture(_backend: &str, _window: u64, _pid: u32) -> anyhow::Result<Option<crate::frames::Image>> {
-    anyhow::bail!("frames don't work on macOS yet")
+#[cfg(not(target_os = "macos"))]
+pub fn preflight_in_child() -> bool {
+    false
 }
 
-#[cfg(target_os = "macos")]
-pub fn pointer(_backend: &str, _window: u64, _pid: u32) -> Option<crate::frames::Spot> {
-    None
-}
-
-#[cfg(target_os = "macos")]
-pub fn pointer_every(_backend: &str) -> Option<std::time::Duration> {
-    None
+#[cfg(not(target_os = "macos"))]
+pub fn request_capture_access() -> CaptureAccess {
+    CaptureAccess::Allowed
 }
 
 /// Turns idle-time readings into the instant of the newest input, once for each reading that shows new input.

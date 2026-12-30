@@ -532,6 +532,7 @@ fn dbus_gnome_old_extension_keeps_focus_and_flags_relogin() {
     let err = gnome::capture(&env, 99, 4242).unwrap_err();
     assert!(err.to_string().contains("log out and back in"), "unexpected error: {err:#}");
     assert!(gnome::pointer(&env, 99, 4242).is_none());
+    assert_eq!(gnome::capture_access(), crate::platform::CaptureAccess::Relogin);
     gnome::set_frames_enabled(false);
 }
 
@@ -604,7 +605,7 @@ fn gnome_frames_captures_only_the_focused_window() {
         let err = capture::capture(gnome::NAME, fg.window, fg.pid).unwrap_err();
         println!("unsupported version reported plainly: {err:#}");
         assert!(err.to_string().contains("aren't supported"), "unexpected error: {err:#}");
-        assert!(!gnome::needs_relogin(), "unsupported GNOME version must not ask for relogin");
+        assert_eq!(gnome::capture_access(), crate::platform::CaptureAccess::Unsupported, "a login wouldn't help here");
         gnome::set_frames_enabled(false);
         assert!(!gate_file.exists(), "gate file removed on cleanup");
         drop(green);

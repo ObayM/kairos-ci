@@ -30,7 +30,7 @@ use crate::classify::{classify_with, terminal_window, Classified};
 use crate::platform::{ttys, Backends, Foreground, Sinks};
 
 pub use capture::{capture, pointer, pointer_every};
-pub use gnome::{needs_relogin as frames_needs_relogin, set_frames_enabled};
+pub use gnome::{capture_access, set_frames_enabled};
 
 pub fn process_cwd(pid: u32) -> Option<PathBuf> {
     std::fs::read_link(format!("/proc/{pid}/cwd")).ok()

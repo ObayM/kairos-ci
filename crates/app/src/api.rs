@@ -135,6 +135,25 @@ pub struct Frame {
     pub front: Option<f64>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Blocked {
+    Denied,
+    Relogin,
+    Unsupported,
+}
+
+#[derive(Deserialize)]
+struct Access {
+    #[serde(deserialize_with = "unless_allowed")]
+    access: Option<Blocked>,
+}
+
+fn unless_allowed<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Blocked>, D::Error> {
+    let word = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value(word).ok())
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 pub struct FramesDay {
     pub frames: Vec<Frame>,
@@ -173,6 +192,16 @@ impl Frames {
         self.answer(self.http.get(format!("{}skipped", self.page))).map(|s: Skipped| s.file)
     }
 
+    /// Why there can't be any frames right now, None when there can.
+    pub fn blocked(&self) -> Result<Option<Blocked>> {
+        self.answer(self.http.get(format!("{}state", self.page))).map(|a: Access| a.access)
+    }
+
+    /// Has macOS ask the person, which it does once.
+    pub fn ask_access(&self) -> Result<Option<Blocked>> {
+        self.answer(self.http.post(format!("{}request-access", self.page)).json(&serde_json::json!({}))).map(|a: Access| a.access)
+    }
+
     pub fn delete(&self, day: NaiveDate, picture: &str) -> Result<()> {
         self.change("delete", serde_json::json!({ "day": day, "picture": picture }))
     }
@@ -202,6 +231,13 @@ impl Frames {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_what_keeps_frames_from_being_taken() {
+        let read = |word: &str| serde_json::from_str::<Access>(&format!(r#"{{"on":true,"access":"{word}"}}"#)).unwrap().access;
+        assert_eq!([read("allowed"), read("denied"), read("relogin"), read("unsupported")], [None, Some(Blocked::Denied), Some(Blocked::Relogin), Some(Blocked::Unsupported)]);
+        assert_eq!(read("a_newer_kairosds"), None);
+    }
 
     #[test]
     fn only_a_kairosd_that_answered_in_the_last_20_seconds_may_be_starting_again() {

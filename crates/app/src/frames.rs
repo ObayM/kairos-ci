@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
@@ -13,7 +14,7 @@ use chrono::{DateTime, Local, NaiveDate};
 use kairos_core::paths;
 use slint::{ComponentHandle, Image, Model, SharedString, Timer, TimerMode, VecModel, Weak};
 
-use crate::api::{starting_again, Frame, Frames, FramesDay, NOT_RUNNING};
+use crate::api::{starting_again, Blocked, Frame, Frames, FramesDay, NOT_RUNNING};
 use crate::pictures::{Job, Loader, Pixels, Size};
 use crate::{view, App, Fact, FrameCell, FrameRun};
 
@@ -109,6 +110,7 @@ pub fn wire(app: &App) {
         draw_grid(app);
         load(app.as_weak());
     }));
+    app.on_frames_allow(on(allow));
     app.on_frames_moved(on(draw_grid));
     app.on_pick_all(on(|app| {
         with(|s| s.picked = s.pictures().map(|(_, h)| h.to_string()).collect());
@@ -181,6 +183,31 @@ pub fn wire(app: &App) {
     });
 }
 
+/// Why there are no frames: a title, a line under it and what the button says.
+fn why(blocked: Option<Blocked>, mac: bool) -> [&'static str; 3] {
+    match blocked {
+        None => ["", "", ""],
+        Some(Blocked::Denied) => ["Allow Frames on your Mac", "macOS asks before an app can take pictures of a window. Kairos shows up there as kairosd.", "Allow"],
+        Some(Blocked::Relogin) => ["Log out and back in once to start Frames", "", ""],
+        Some(Blocked::Unsupported) if mac => ["Frames needs macOS 14 or newer", "", ""],
+        Some(Blocked::Unsupported) => ["Frames needs GNOME 42 or newer", "", ""],
+    }
+}
+
+/// macOS puts up its question only the first time, so after that the button opens the place to turn it on.
+fn allow(app: &App) {
+    static ASKED: AtomicBool = AtomicBool::new(false);
+    let weak = app.as_weak();
+    thread::spawn(move || {
+        if ASKED.swap(true, Ordering::Relaxed) {
+            let _ = std::process::Command::new("open").arg("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture").status();
+        } else if Frames::new().and_then(|f| f.ask_access()).is_err() {
+            ASKED.store(false, Ordering::Relaxed);
+        }
+        load(weak);
+    });
+}
+
 fn step_day(app: &App, n: i32) {
     with(|s| {
         let to = s.day.and_then(|d| neighbour(&s.days, d, n));
@@ -214,12 +241,17 @@ pub fn load(weak: Weak<App>) {
         };
         let answer = ask();
         let skipped = Frames::new().and_then(|f| f.skipped()).ok().flatten();
+        let blocked = Frames::new().and_then(|f| f.blocked()).ok().flatten();
         let _ = weak.upgrade_in_event_loop(move |app| {
             if with(|s| s.asked) != this {
                 return;
             }
             app.set_frames_busy(false);
             app.set_frames_skipped(skipped.map_or_else(String::new, |f| format!("No frames of {f}: a file with the same name is in a folder you excluded.")).into());
+            let [title, note, button] = why(blocked, cfg!(target_os = "macos"));
+            app.set_frames_blocked(title.into());
+            app.set_frames_blocked_note(note.into());
+            app.set_frames_allow_text(button.into());
             match answer {
                 Ok(answer) => show(&app, answer),
                 Err(e) if with(|s| s.day.is_none()) && e.to_string() == NOT_RUNNING && starting_again(None) => {
@@ -691,6 +723,14 @@ mod tests {
 
     fn frame(ts: f64, app: &str, project: Option<&str>) -> Frame {
         Frame { ts, app: app.into(), picture: Some(ts.to_string()), project: project.map(Into::into), shared: false, change: None, front: None }
+    }
+
+    #[test]
+    fn says_what_stands_in_the_way_of_frames() {
+        assert_eq!(why(None, true), ["", "", ""]);
+        assert_eq!(why(Some(Blocked::Denied), true)[2], "Allow", "the only one a button helps with");
+        assert_eq!(why(Some(Blocked::Relogin), false)[2], "");
+        assert!(why(Some(Blocked::Unsupported), true)[0].contains("macOS 14") && why(Some(Blocked::Unsupported), false)[0].contains("GNOME 42"));
     }
 
     #[test]
