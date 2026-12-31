@@ -60,7 +60,7 @@ Running a Hack Club program (e.g a YSWS) or building an app that reads coding ti
 
 Kairos is built by privacy nerds, so we keep your stuff on your device. It only sends the bare minimum to add up your hours: timestamps, counts, project names, file paths inside your projects, the names of supported editors and AI tools you use, plus country/ISP on uploads and optional token/model counts if you turn on token stats.
 
-Your code, prompts, AI replies, window titles, URLs, and keystrokes never leave your device. Kairos never takes a picture of anything unless you turn Frames on. When it's on, it only captures the window of the app you make things in, and those pictures stay on your device unless you share the project. If you haven't had a coding app open for a few minutes, it stops checking whether you're at your device until you open one again.
+Your code, prompts, AI replies, window titles, keystrokes, and the sites you visit never leave your device. Kairos never takes a picture of anything unless you turn Frames on. When it's on, it only captures the window of the app you make things in, and those pictures stay on your device unless you share the project. If you haven't had a coding app open for a few minutes, it stops checking whether you're at your device until you open one again.
 
 - `kairos exclude <folder>` ignores a folder completely.
 - `kairos pause [30m|1h|2h|tomorrow]` / `kairos resume` pauses and resumes tracking anytime.
