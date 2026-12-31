@@ -138,6 +138,11 @@ pub fn run(args: &[String]) -> Result<Left> {
     #[cfg(target_os = "linux")]
     let anchor = anchor.filter(|_| hyprland.is_none());
 
+    #[cfg(target_os = "linux")]
+    if let Some((x, y)) = hyprland.as_ref().and_then(|p| p.spot((panel.get_wide(), panel.get_tall()))) {
+        panel.window().set_position(slint::PhysicalPosition::new(x, y));
+    }
+
     panel.show()?;
     let opened = Instant::now();
     let focused = Rc::new(Cell::new(false));
@@ -330,7 +335,11 @@ pub fn select_backend() -> Result<()> {
         #[cfg(windows)]
         let a = winit::platform::windows::WindowAttributesExtWindows::with_skip_taskbar(a, true);
         #[cfg(target_os = "linux")]
-        let a = winit::platform::x11::WindowAttributesExtX11::with_x11_window_type(a, vec![winit::platform::x11::WindowType::Utility]);
+        let a = {
+            use winit::platform::x11::{WindowAttributesExtX11, WindowType};
+            let a = a.with_x11_window_type(vec![WindowType::Utility]);
+            WindowAttributesExtX11::with_name(a, crate::hyprland::CLASS, crate::hyprland::CLASS)
+        };
         a
     });
     #[cfg(target_os = "macos")]

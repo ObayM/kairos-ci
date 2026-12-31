@@ -7,8 +7,16 @@ use std::thread;
 use std::time::Duration;
 
 use serde::Deserialize;
+use x11rb::connection::Connection;
+use x11rb::protocol::{randr, xproto};
 
 use crate::panel::{place, Anchor, Rect, MARGIN};
+
+/// The panel's window class, for the rule below.
+pub const CLASS: &str = "kairos-panel";
+
+/// By itself Hyprland grows a new window from its middle. A panel under an icon looks better fading in where it is.
+const FADE: &str = r#"if not kairos_panel then kairos_panel = hl.window_rule({name="kairos-panel",match={class="^kairos-panel$"},animation="popin 97%"}) or true end"#;
 
 /// Where the pointer was when the panel was asked for, in the layout's coordinates.
 #[derive(Clone)]
@@ -20,11 +28,13 @@ pub struct Pointer {
 #[derive(Deserialize)]
 struct Client {
     pid: i64,
+    at: (i32, i32),
     size: (i32, i32),
 }
 
 #[derive(Deserialize)]
 struct Monitor {
+    name: String,
     x: i32,
     y: i32,
     width: i32,
@@ -64,7 +74,19 @@ impl Pointer {
         Some(p)
     }
 
-    /// Puts this program's window next to the pointer once Hyprland has it.
+    /// Where a panel this big should open, as X11 counts. Hyprland leaves a window that knows this where it is.
+    pub fn spot(&self, (w, h): (f32, f32)) -> Option<(i32, i32)> {
+        let _ = self.ask(&format!("eval {FADE}"));
+        let monitors: Vec<Monitor> = self.read("j/monitors")?;
+        let at = beside(self.at, &monitors, (w.round() as i32, h.round() as i32))?;
+        in_x11(at, &monitors, &x11_screens()?, self.grows_itself()?)
+    }
+
+    fn grows_itself(&self) -> Option<bool> {
+        self.read("j/getoption xwayland:force_zero_scaling").map(|o| is_on(&o))
+    }
+
+    /// Puts this program's window next to the pointer once Hyprland has it, if it isn't there yet.
     pub fn bring_panel(self) {
         thread::spawn(move || {
             for _ in 0..40 {
@@ -78,8 +100,11 @@ impl Pointer {
 
     fn try_bring(&self) -> Option<()> {
         let me = std::process::id();
-        let size = self.read::<Vec<Client>>("j/clients")?.into_iter().find(|c| c.pid == i64::from(me))?.size;
-        let (x, y) = beside(self.at, &self.read::<Vec<Monitor>>("j/monitors")?, size)?;
+        let panel = self.read::<Vec<Client>>("j/clients")?.into_iter().find(|c| c.pid == i64::from(me))?;
+        let (x, y) = beside(self.at, &self.read::<Vec<Monitor>>("j/monitors")?, panel.size)?;
+        if (panel.at.0 - x).abs() <= 1 && (panel.at.1 - y).abs() <= 1 {
+            return Some(());
+        }
         // Since its config is Lua, commands are too. Before that they were words.
         let lua = format!("dispatch hl.dsp.window.move({{x={x},y={y},window=\"pid:{me}\"}})");
         if self.ask(&lua)?.trim() != "ok" {
@@ -105,8 +130,7 @@ impl Pointer {
 /// How much an X11 window has to grow by itself: nothing, unless someone told Hyprland not to grow it for them.
 pub fn x11_scale() -> Option<f64> {
     let p = Pointer::now()?;
-    let left_alone: serde_json::Value = p.read("j/getoption xwayland:force_zero_scaling")?;
-    if !is_on(&left_alone) {
+    if !p.grows_itself()? {
         return None;
     }
     let monitors: Vec<Monitor> = p.read("j/monitors")?;
@@ -123,6 +147,22 @@ fn beside(at: Anchor, monitors: &[Monitor], (w, h): (i32, i32)) -> Option<(i32, 
     Some(place(at, screen.free(), w, h, MARGIN))
 }
 
+/// X11 has the same screens under the same names, but it can have them in another order.
+fn in_x11((x, y): (i32, i32), monitors: &[Monitor], screens: &[(String, i32, i32)], grows_itself: bool) -> Option<(i32, i32)> {
+    let m = monitors.iter().find(|m| Anchor::around(x, y).on(&m.whole()))?;
+    let (_, left, top) = screens.iter().find(|s| s.0 == m.name)?;
+    let pixels = |n: i32| if grows_itself { (f64::from(n) * m.scale).round() as i32 } else { n };
+    Some((left + pixels(x - m.x), top + pixels(y - m.y)))
+}
+
+fn x11_screens() -> Option<Vec<(String, i32, i32)>> {
+    let (x, screen) = x11rb::connect(None).ok()?;
+    let root = x.setup().roots[screen].root;
+    let all = randr::get_monitors(&x, root, true).ok()?.reply().ok()?.monitors;
+    let name = |atom| Some(String::from_utf8_lossy(&xproto::get_atom_name(&x, atom).ok()?.reply().ok()?.name).into_owned());
+    all.iter().map(|m| Some((name(m.name)?, m.x.into(), m.y.into()))).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -130,15 +170,22 @@ mod tests {
     #[test]
     fn it_opens_under_the_pointer_and_clear_of_the_bar() {
         let monitors: Vec<Monitor> = serde_json::from_str(
-            r#"[{"x":1920,"y":0,"width":1920,"height":1080,"scale":1.0,"transform":0,"reserved":[0,48,0,0]},
-                {"x":0,"y":0,"width":2560,"height":1440,"scale":1.3333333,"transform":0,"reserved":[0,0,0,40]}]"#,
+            r#"[{"name":"eDP-1","x":1920,"y":0,"width":1920,"height":1080,"scale":1.0,"transform":0,"reserved":[0,48,0,0]},
+                {"name":"DP-2","x":0,"y":0,"width":2560,"height":1440,"scale":1.3333333,"transform":0,"reserved":[0,0,0,40]}]"#,
         )
         .unwrap();
         assert_eq!(beside(Anchor::around(3700, 20), &monitors, (352, 400)), Some((3480, 56)));
         assert_eq!(beside(Anchor::around(1000, 1060), &monitors, (352, 400)), Some((824, 632)));
         assert_eq!(beside(Anchor::around(9999, 0), &monitors, (352, 400)), Some((3480, 56)));
         assert_eq!(beside(Anchor::around(0, 0), &[], (352, 400)), None);
+
+        let screens = [("eDP-1".to_string(), 0, 0), ("DP-2".to_string(), 1920, 0)];
+        assert_eq!(in_x11((3480, 56), &monitors, &screens, false), Some((1560, 56)));
+        assert_eq!(in_x11((824, 632), &monitors, &screens, false), Some((2744, 632)));
+        assert_eq!(in_x11((824, 632), &monitors, &screens, true), Some((3019, 843)));
+        assert_eq!(in_x11((824, 632), &monitors, &screens[..1], false), None);
     }
+
     #[test]
     fn an_option_is_read_from_old_and_new_answers() {
         let on = |s: &str| is_on(&serde_json::from_str(s).unwrap());

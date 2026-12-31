@@ -154,11 +154,13 @@ export component Panel inherits Window {
     callback open;
     callback dismiss;
     callback sign-in;
+    out property <length> wide: 352px;
+    out property <length> tall: body.preferred-height;
 
     title: "Kairos";
     no-frame: true;
     always-on-top: true;
-    width: 352px;
+    width: root.wide;
     height: body.preferred-height;
     background: Look.card;
     default-font-family: "Funnel Sans";
