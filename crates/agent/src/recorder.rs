@@ -4,10 +4,10 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use chrono::{Local, NaiveDate, TimeZone};
+use chrono::{Local, NaiveDate};
 use kairos_core::alive;
 use kairos_core::credit::{is_work, Rule, BRIDGE_MAX_SECS, TURN_MAX_SECS};
-use kairos_core::event::{input_bits, load_events_with, log_files, Class, Event, Kind, INPUT_WINDOW_SECS};
+use kairos_core::event::{day_start, input_bits, load_events_with, log_files, Class, Event, Kind, INPUT_WINDOW_SECS};
 use kairos_core::paths;
 use kairos_core::project::renames;
 
@@ -160,7 +160,7 @@ impl Today {
         let date = Local::now().date_naive();
         if date != self.date {
             // The window in front at midnight is still in front, and only the day before says which it is.
-            let since = midnight(self.date);
+            let since = day_start(&Local, self.date);
             self.events.retain(|e| e.ts >= since);
             self.date = date;
             self.dirty = true;
@@ -173,7 +173,7 @@ impl Today {
         if !self.dirty {
             return self.cached_secs;
         }
-        let start = midnight(self.date);
+        let start = day_start(&Local, self.date);
         let mut secs = 0.0;
         let mut projects: BTreeMap<String, f64> = BTreeMap::new();
         let renames = renames(&self.events);
@@ -192,10 +192,6 @@ impl Today {
         self.dirty = false;
         secs
     }
-}
-
-fn midnight(date: NaiveDate) -> f64 {
-    Local.from_local_datetime(&date.and_hms_opt(0, 0, 0).unwrap_or_default()).earliest().map_or(0.0, |t| t.timestamp() as f64)
 }
 
 /// A pause that was still on when kairosd last stopped holds across a restart: the server leaves out everything
@@ -749,15 +745,23 @@ mod tests {
     }
 
     #[test]
+    fn a_day_whose_midnight_is_skipped_starts_an_hour_later() {
+        let day = |d| NaiveDate::from_ymd_opt(2026, 9, d).unwrap();
+        let start = |d| day_start(&chrono_tz::America::Santiago, day(d));
+        assert_eq!(start(7) - start(6), 23.0 * 3600.0);
+        assert_eq!(start(6) - start(5), 24.0 * 3600.0);
+    }
+
+    #[test]
     fn today_goes_on_counting_after_midnight_without_a_window_switch() {
         let today = Local::now().date_naive();
         let yesterday = today.pred_opt().unwrap();
-        let m = midnight(today);
+        let m = day_start(&Local, today);
         let present = |ts: f64| Event::new(ts, None, Kind::Present { input: Some(input_bits(ts, &[ts - 30.0])), keys: None, injected: None });
         let terminal = Kind::Focus { class: kairos_core::event::Class::Terminal, app: None, testing: None, editor: None };
         let mut day = Today::from_events(
             yesterday,
-            vec![present(midnight(yesterday) - 60.0), Event::new(m - 120.0, Some("o/r".into()), terminal), present(m - 60.0), present(m)],
+            vec![present(day_start(&Local, yesterday) - 60.0), Event::new(m - 120.0, Some("o/r".into()), terminal), present(m - 60.0), present(m)],
         );
         day.push(present(m + 60.0));
         day.push(present(m + 120.0));
@@ -770,7 +774,7 @@ mod tests {
     #[test]
     fn a_project_renamed_today_is_listed_once() {
         let today = Local::now().date_naive();
-        let m = midnight(today);
+        let m = day_start(&Local, today);
         let ev = |ts: f64, project: &str, kind: Kind| Event::new(m + ts, Some(project.into()), kind);
         let editor = || Kind::Focus { class: Class::Editor, app: None, testing: None, editor: None };
         let present = |ts: f64| Event::new(m + ts, None, Kind::Present { input: Some(input_bits(m + ts, &[m + ts - 30.0])), keys: None, injected: None });
