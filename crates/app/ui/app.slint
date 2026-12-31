@@ -304,7 +304,7 @@ component Tab inherits Rectangle {
             return reject;
         }
     }
-    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { keys.focus(); keys.clear-focus(); root.clicked(); } }
 }
 
 component Step inherits Rectangle {
@@ -719,19 +719,25 @@ component Missing inherits VerticalLayout {
                 Question { text: "What were you doing?"; }
                 Text { text: "Optional"; color: Look.soft; font-size: 14px; }
             }
-            note := TextEdit {
-                height: 110px; wrap: word-wrap; text <=> root.note; enabled: !root.sending;
-                accessible-label: "What were you doing?";
-                changed has-focus => { if (self.has-focus) { root.reveal(body.y + self.y, self.height); } }
-                key-pressed(e) => {
-                    if (e.text == Key.Tab) {
-                        if (e.modifiers.shift) { older-button.focus(); }
-                        else if (send.enabled) { send.focus(); }
-                        else { copy-button.focus(); }
-                        return accept;
+            box := Rectangle {
+                height: 110px; clip: true; background: white;
+                // Its own border stays outside the box.
+                note := TextEdit {
+                    x: -3px; y: -3px; width: parent.width + 6px; height: parent.height + 6px;
+                    wrap: word-wrap; text <=> root.note; enabled: !root.sending;
+                    accessible-label: "What were you doing?";
+                    changed has-focus => { if (self.has-focus) { root.reveal(body.y + box.y, box.height); } }
+                    key-pressed(e) => {
+                        if (e.text == Key.Tab) {
+                            if (e.modifiers.shift) { older-button.focus(); }
+                            else if (send.enabled) { send.focus(); }
+                            else { copy-button.focus(); }
+                            return accept;
+                        }
+                        return reject;
                     }
-                    return reject;
                 }
+                if note.has-focus: Rectangle { border-width: 2px; border-color: Look.field; }
             }
             Rectangle { height: 18px; }
             buttons := HorizontalLayout {
@@ -845,6 +851,10 @@ export component App inherits Window {
     in property <length> frames-height;
     in property <int> picked-count;
     private property <string> picked: root.picked-count + (root.picked-count == 1 ? " picture" : " pictures");
+    // The bar waits for a second click, which would land on it.
+    private property <bool> docked;
+    changed picked-count => { if (root.picked-count == 0) { root.docked = false; } }
+    Timer { interval: 250ms; running: root.picked-count > 0 && !root.docked; triggered => { root.docked = true; } }
     in-out property <bool> confirming;
     in property <[string]> frame-projects;
     in-out property <int> chosen-project: -1;
@@ -1095,7 +1105,7 @@ export component App inherits Window {
                         HorizontalLayout {
                             padding-top: 16px; padding-bottom: 20px; spacing: root.width < 1000px ? 20px : 30px;
                             if root.frames-day != "": VerticalLayout {
-                                Text { text: root.frames-count; color: Look.ink; font-family: Look.head; font-weight: 700; font-size: 46px; letter-spacing: -1.5px; height: 48px; }
+                                Text { text: root.frames-count; color: Look.ink; font-family: Look.head; font-weight: 700; font-size: 46px; letter-spacing: -1.5px; height: 54px; }
                                 Text { text: root.frames-caption; color: Look.soft; }
                             }
                             HorizontalLayout {
@@ -1166,7 +1176,7 @@ export component App inherits Window {
                     }
                 }
             }
-            if root.tab == 4 && root.picked-count > 0: Rectangle {
+            if root.tab == 4 && root.docked && root.picked-count > 0: Rectangle {
                 background: Look.field;
                 property <length> gutter: root.width < 1000px ? 20px : 36px;
                 VerticalLayout {

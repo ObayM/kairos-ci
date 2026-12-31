@@ -438,9 +438,11 @@ fn draw_grid(app: &App) {
     }
     let top = app.get_frames_top();
     let (from, to) = (top - AHEAD, top + height + AHEAD);
+    // From the window, not from what the bar leaves of it: a pick in between two clicks may not change the elements.
+    let most = app.window().size().height as f32 / scale + 2.0 * AHEAD;
     with(|s| {
         let projects: Vec<Option<&str>> = s.runs.iter().map(|r| s.shown.frames[r.start].project.as_deref()).collect();
-        let (most_cells, most_runs) = s.grid.most_in(to - from);
+        let (most_cells, most_runs) = s.grid.most_in(most);
         let near = s.grid.cells_in(from, to);
         let size = Size::Fill((s.grid.cell.0 * scale).round() as u32, (s.grid.cell.1 * scale).round() as u32);
 

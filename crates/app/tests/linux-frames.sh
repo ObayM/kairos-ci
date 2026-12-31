@@ -23,7 +23,7 @@ eval "$(dbus-launch --sh-syntax)"; xfwm4 --compositor=off > /dev/null 2>&1 & sle
 # In a folder that is no project, or kairosd would take frames of the app itself.
 bin="${RUNNER_TEMP:-/tmp}/frames-bin"; mkdir -p "$bin"; cp bin/* "$bin/"; "$bin/kairosd" 2> shots/kairosd-frames.log & d=$!; sleep 2; "$bin/kairos-app" & app=$!; sleep 3
 w=$(xdotool search --onlyvisible --name "^Kairos$" | tail -1); xdotool windowsize $w 1120 740; sleep .5
-first=$(kept nth 0) second=$(kept nth 1) third=$(kept nth 2) fourth=$(kept nth 3) fifth=$(kept nth 4) all=$(kept pictures)
+first=$(kept nth 0) second=$(kept nth 1) third=$(kept nth 2) fourth=$(kept nth 3) fifth=$(kept nth 4) seventh=$(kept nth 6) all=$(kept pictures)
 both today
 xdotool key Tab Return Tab Return; sleep .5; both week
 xdotool key Tab Return; sleep 1; shot keyboard-frames
@@ -46,6 +46,8 @@ is "and into a new project" "$(kept wrote frame_project to)" "my drawing"
 click 1030 44 1; shot frames-day-before; click 1030 44; click 1030 44 1; shot frames-oldest; click 1068 44; click 1068 44 1.2
 xdotool mousemove --window $w 410 520; sleep .2; xdotool click --repeat 2 --delay 120 1; sleep 1; shot frames-double-click; click 1034 708; click 1061 708 1.5
 is "a double click opens that one" "$(kept wrote frame_deleted picture)" "$fourth"; click 1062 28
+xdotool mousemove --window $w 215 722; sleep .2; xdotool click --repeat 2 --delay 120 1; sleep 1; click 1034 708; click 1061 708 1.5
+is "and one where the bar comes up" "$(kept wrote frame_deleted picture)" "$seventh"; click 1062 28
 click 215 520; click 265 708 1; shot frames-view; click 170 708; click 1034 708; click 1061 708 1.5
 is "View opens the picked one, and it steps to the next" "$(kept wrote frame_deleted picture)" "$fifth"; click 1062 28; shot frames-closed; click 215 520
 click 928 110 1.6; shot frames-watch; xdotool key space; sleep .5; shot frames-paused; xdotool key Left Left; sleep .5; shot frames-back
