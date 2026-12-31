@@ -102,6 +102,22 @@ impl Pointer {
     }
 }
 
+/// How much an X11 window has to grow by itself: nothing, unless someone told Hyprland not to grow it for them.
+pub fn x11_scale() -> Option<f64> {
+    let p = Pointer::now()?;
+    let left_alone: serde_json::Value = p.read("j/getoption xwayland:force_zero_scaling")?;
+    if !is_on(&left_alone) {
+        return None;
+    }
+    let monitors: Vec<Monitor> = p.read("j/monitors")?;
+    monitors.iter().find(|m| p.at.on(&m.whole())).map(|m| m.scale).filter(|s| (0.5..=8.0).contains(s))
+}
+
+/// Before its config was Lua, Hyprland answered with a number.
+fn is_on(option: &serde_json::Value) -> bool {
+    option["bool"] == true || option["int"] == 1
+}
+
 fn beside(at: Anchor, monitors: &[Monitor], (w, h): (i32, i32)) -> Option<(i32, i32)> {
     let screen = monitors.iter().find(|m| at.on(&m.whole())).or(monitors.first())?;
     Some(place(at, screen.free(), w, h, MARGIN))
@@ -122,5 +138,13 @@ mod tests {
         assert_eq!(beside(Anchor::around(1000, 1060), &monitors, (352, 400)), Some((824, 632)));
         assert_eq!(beside(Anchor::around(9999, 0), &monitors, (352, 400)), Some((3480, 56)));
         assert_eq!(beside(Anchor::around(0, 0), &[], (352, 400)), None);
+    }
+    #[test]
+    fn an_option_is_read_from_old_and_new_answers() {
+        let on = |s: &str| is_on(&serde_json::from_str(s).unwrap());
+        assert!(on(r#"{"option":"xwayland:force_zero_scaling","bool":true,"set":true}"#));
+        assert!(on(r#"{"option":"xwayland:force_zero_scaling","int":1,"set":true}"#));
+        assert!(!on(r#"{"option":"xwayland:force_zero_scaling","bool":false,"set":false}"#));
+        assert!(!on(r#"{"option":"xwayland:force_zero_scaling","int":0,"set":false}"#));
     }
 }

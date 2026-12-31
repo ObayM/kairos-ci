@@ -13,6 +13,8 @@ mod hyprland;
 mod mac;
 mod panel;
 mod pictures;
+#[cfg(target_os = "linux")]
+mod scale;
 mod settings;
 mod single;
 mod tools;
@@ -43,6 +45,8 @@ fn open() {
 }
 
 fn main() -> ExitCode {
+    #[cfg(target_os = "linux")]
+    scale::settle();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let done = match args.first().map(String::as_str) {
         Some("--version") => {
