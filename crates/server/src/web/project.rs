@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Redirect, Response};
 use chrono::{DateTime, Datelike, Days, NaiveDate};
 use chrono_tz::Tz;
-use kairos_core::union;
+use kairos_core::{total_secs, union};
 
 use super::pages::{ago, kind, picked, picker, project_path, rows, spoken, tool_name, DayBar, Picker, Row};
 use super::{avatar, render, Base, Ctx};
@@ -102,14 +102,14 @@ fn level(v: f64, max: f64) -> u8 {
 }
 
 /// A year of days as columns of seven, starting on a Sunday, ending today.
-fn heat(per_day: &BTreeMap<NaiveDate, (f64, f64)>, today: NaiveDate) -> Vec<Cell> {
+fn heat(per_day: &BTreeMap<NaiveDate, f64>, today: NaiveDate) -> Vec<Cell> {
     let from = today.checked_sub_days(Days::new(HEAT_DAYS)).unwrap_or(today);
     let from = from.checked_sub_days(Days::new(u64::from(from.weekday().num_days_from_sunday()))).unwrap_or(from);
-    let max = per_day.range(from..=today).map(|(_, v)| v.0).fold(0.0, f64::max);
+    let max = per_day.range(from..=today).map(|(_, v)| *v).fold(0.0, f64::max);
     let mut out = Vec::new();
     let mut d = from;
     while d <= today {
-        let v = per_day.get(&d).map_or(0.0, |v| v.0);
+        let v = per_day.get(&d).copied().unwrap_or_default();
         let title = if v > 0.0 { format!("{} · {}", d.format("%a %b %-d, %Y"), human(v)) } else { d.format("%a %b %-d, %Y").to_string() };
         out.push(Cell { level: level(v, max), title });
         match d.succ_opt() {
@@ -146,7 +146,7 @@ pub async fn page(State(st): State<St>, ctx: Ctx, Path((username, project)): Pat
     let tz = u.tz();
     let today = local_day(tz, now());
     let (from, to) = picked(q.from.as_deref(), q.to.as_deref(), today);
-    let mut per_day: BTreeMap<NaiveDate, (f64, f64)> = BTreeMap::new();
+    let mut focus: BTreeMap<NaiveDate, f64> = BTreeMap::new();
     let mut classes: BTreeMap<String, f64> = BTreeMap::new();
     for r in c
         .query(
@@ -156,41 +156,46 @@ pub async fn page(State(st): State<St>, ctx: Ctx, Path((username, project)): Pat
         .await?
     {
         let (day, class, secs): (NaiveDate, String, f64) = (r.get(0), r.get(1), r.get(2));
-        let e = per_day.entry(day).or_default();
-        if class == "agent" {
-            e.1 += secs;
-        } else {
-            e.0 += secs;
+        let e = focus.entry(day).or_default();
+        if class != "agent" {
+            *e += secs;
             if day >= from && day <= to {
                 *classes.entry(class).or_default() += secs;
             }
         }
     }
-    let all = c
-        .query_one(
-            "SELECT COALESCE(sum(seconds) FILTER (WHERE class <> 'agent'), 0)::float8, COALESCE(sum(seconds) FILTER (WHERE class = 'agent'), 0)::float8
-             FROM user_days WHERE user_id = $1 AND project = $2",
-            &[&u.id, &project],
-        )
-        .await?;
-    let (total, agent): (f64, f64) = (all.get(0), all.get(1));
+    let total: f64 = c
+        .query_one("SELECT COALESCE(sum(seconds), 0)::float8 FROM user_days WHERE user_id = $1 AND project = $2 AND class <> 'agent'", &[&u.id, &project])
+        .await?
+        .get(0);
+    let mut ids = vec![project.clone()];
+    ids.extend(map.iter().filter(|(_, canon)| **canon == project).map(|(alias, _)| alias.clone()));
+    // Not from user_days, where agents in two projects at once share the time.
+    let agents = union(
+        c.query("SELECT start_ts, end_ts FROM agent_spans WHERE user_id = $1 AND project = ANY($2)", &[&u.id, &ids])
+            .await?
+            .iter()
+            .map(|r| (r.get(0), r.get(1)))
+            .collect(),
+    );
     drop(c);
 
     let week_days: Vec<(NaiveDate, f64, f64)> = (0..7)
         .rev()
         .filter_map(|i| today.checked_sub_days(Days::new(i)))
         .map(|d| {
-            let v = per_day.get(&d).copied().unwrap_or_default();
-            (d, v.0, v.1)
+            let (lo, hi) = (day_start(tz, d), day_start(tz, d.succ_opt().unwrap_or(d)));
+            let ran = agents.iter().map(|a| (a.1.min(hi) - a.0.max(lo)).max(0.0)).sum();
+            (d, focus.get(&d).copied().unwrap_or_default(), ran)
         })
         .collect();
     let week: f64 = week_days.iter().map(|d| d.1).sum();
     let dates: Vec<NaiveDate> = (0..30).rev().filter_map(|i| today.checked_sub_days(Days::new(i))).collect();
-    let max = dates.iter().filter_map(|d| per_day.get(d)).map(|v| v.0).fold(0.0, f64::max);
+    let max = dates.iter().filter_map(|d| focus.get(d)).copied().fold(0.0, f64::max);
     let days = dates
         .iter()
         .map(|d| {
-            let v = per_day.get(d).map_or(0.0, |v| v.0);
+            let v = focus.get(d).copied().unwrap_or_default();
             DayBar {
                 title: format!("{} · {}", d.format("%a %b %-d"), human(v)),
                 pct: format!("{:.1}", if max > 0.0 { v / max * 100.0 } else { 0.0 }),
@@ -200,7 +205,6 @@ pub async fn page(State(st): State<St>, ctx: Ctx, Path((username, project)): Pat
         })
         .collect();
     let path = project_path(&u.username, &project);
-    let focus: BTreeMap<NaiveDate, f64> = per_day.iter().map(|(d, v)| (*d, v.0)).collect();
     let picker = picker(&path, from, to, today, &focus)?;
     let picked_focus: f64 = focus.range(from..=to).map(|d| d.1).sum();
 
@@ -260,8 +264,6 @@ pub async fn page(State(st): State<St>, ctx: Ctx, Path((username, project)): Pat
     };
 
     let token_view = if own || tokens::settings(&c, u.id).await?.public {
-        let mut ids = vec![project.clone()];
-        ids.extend(map.iter().filter(|(_, canon)| **canon == project).map(|(alias, _)| alias.clone()));
         if tokens::any(&c, u.id, Some(&ids)).await? {
             Some(tokens::project_view(&c, u.id, tz, &ids, from, to, picked_focus).await?)
         } else {
@@ -337,14 +339,14 @@ pub async fn page(State(st): State<St>, ctx: Ctx, Path((username, project)): Pat
         public: u.is_public,
         total: short(total),
         week: short(week),
-        agent: short(agent),
+        agent: short(total_secs(&agents)),
         commit_count,
         first: date(tz, first_seen),
         last: date(tz, last_seen),
         bars: live::bars(&week_days, true),
         days,
         first_label: dates.first().map(|d| d.format("%b %-d").to_string()).unwrap_or_default(),
-        heat: heat(&per_day, today),
+        heat: heat(&focus, today),
         picker,
         classes,
         languages,
