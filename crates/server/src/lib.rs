@@ -30,6 +30,7 @@ pub mod signals;
 pub mod streak;
 pub mod tokens;
 pub mod util;
+pub mod visits;
 pub mod wakatime;
 pub mod web;
 
@@ -59,6 +60,7 @@ pub struct App {
     pub hackatime: hackatime::Cache,
     pub hackatime_backoff: hackatime_sync::Backoff,
     pub networks: networks::Table,
+    pub visits: visits::Counter,
     pub ip_key: Option<[u8; 32]>,
     pub receipt_key: Option<[u8; 32]>,
     /// Seals Hackatime tokens. Without it nothing is sent to Hackatime.
@@ -106,6 +108,7 @@ impl App {
             hackatime: hackatime::Cache::default(),
             hackatime_backoff: hackatime_sync::Backoff::default(),
             networks,
+            visits: visits::Counter::default(),
             ip_key,
             receipt_key,
             hackatime_key,
@@ -227,6 +230,7 @@ pub fn router(st: St) -> Router {
         .merge(web)
         .merge(api)
         .merge(public)
+        .layer(from_fn_with_state(st.clone(), visits::count))
         .layer(from_fn(security::headers))
         .layer(from_fn(security::log))
         .with_state(st)
