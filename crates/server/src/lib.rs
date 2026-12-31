@@ -129,6 +129,7 @@ pub fn router(st: St) -> Router {
         .route("/", get(web::pages::landing))
         .route("/me", get(web::pages::me))
         .route("/me/live", get(live::stream))
+        .route("/me/projects", get(web::projects::page))
         .route("/me/timezone", post(web::settings::browser_timezone))
         .route("/leaderboards", get(web::leaderboards::page))
         .route("/docs", get(web::docs::page))

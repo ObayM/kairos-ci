@@ -234,6 +234,7 @@ async fn an_empty_server_renders_its_pages() {
     newbie.sign_in("Newbie", "newbie@example.com").await;
     shots.ok("me-new", &newbie.get("/me").await);
     shots.ok("settings-new", &newbie.get("/settings").await);
+    shots.ok("projects-new", &newbie.get("/me/projects").await);
     app.exec("UPDATE users SET email = NULL, slack_id = NULL, is_public = false, show_ai_tools = false WHERE username = 'newbie'").await;
     app.exec("INSERT INTO projects (user_id, id, first_seen, last_seen) SELECT id, 'solo', 1, 2 FROM users WHERE username = 'newbie'").await;
     shots.ok("settings-one-project", &newbie.get("/settings").await);
@@ -301,6 +302,8 @@ async fn a_busy_server_renders_its_pages() {
     assert!(bad.body.contains(r#"aria-current="true">Last 30 days"#), "{}", bad.body);
     app.exec("UPDATE users SET timezone_set = true WHERE username = 'ada'").await;
     shots.ok("me-timezone-set", &ada.get("/me").await);
+    shots.ok("projects", &ada.get("/me/projects").await);
+    shots.ok("projects-one-day", &ada.get("/me/projects?from=2026-06-02&to=2026-06-02").await);
     shots.ok("extension", &ada.get("/extension").await);
     shots.ok("leaderboards-today", &visitor.get("/leaderboards").await);
     shots.ok("leaderboards-week", &visitor.get("/leaderboards?period=week").await);

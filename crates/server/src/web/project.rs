@@ -85,8 +85,8 @@ struct Page {
 
 #[derive(serde::Deserialize)]
 pub struct PickQ {
-    from: Option<String>,
-    to: Option<String>,
+    pub from: Option<String>,
+    pub to: Option<String>,
 }
 
 fn date(tz: Tz, ts: f64) -> String {

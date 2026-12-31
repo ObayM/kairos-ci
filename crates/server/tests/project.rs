@@ -318,3 +318,40 @@ async fn a_project_without_data_still_has_a_page() {
     strict(&page);
     app.finish().await;
 }
+
+#[tokio::test]
+async fn the_projects_page_lists_every_project_the_dashboard_cuts() {
+    let app = TestApp::new().await;
+    let mut ada = app.browser();
+    ada.sign_in("Ada Lovelace", "ada@example.com").await;
+    let token = ada.pair("ada-laptop").await;
+    let mut chain = Chain::default();
+    let mut start = now() - 7500.0;
+    for i in 0..13 {
+        let len = 60.0 * f64::from(i + 1);
+        chain.editing(&format!("ada/p{i:02}"), start, start + len);
+        start += len + 120.0;
+    }
+    assert_eq!(upload(&app, &token, chain.take()).await.status, StatusCode::OK);
+
+    let me = ada.get("/me").await;
+    assert!(me.body.contains("href=\"/me/projects\""), "{}", me.body);
+    assert!(me.body.contains("/@ada/p/ada/p12") && !me.body.contains("/@ada/p/ada/p00"), "the dashboard keeps the top 12");
+
+    let page = ada.get("/me/projects").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    for i in 0..13 {
+        assert!(page.body.contains(&format!("href=\"/@ada/p/ada/p{i:02}\"")), "missing ada/p{i:02}");
+    }
+    assert!(page.body.find("ada/p12").unwrap() < page.body.find("ada/p00").unwrap(), "most time first");
+    assert!(page.body.contains("Last active today") || page.body.contains("Last active yesterday"));
+    for text in ["href=\"https://github.com/ada/p00\"", r#"aria-current="true">All time"#, "All time</span>", "Editing</span>", "--c:#ff8fab"] {
+        assert!(page.body.contains(text), "missing {text:?}");
+    }
+    strict(&page);
+
+    let month = ada.get("/me/projects?from=2020-01-01&to=2020-01-02").await;
+    assert!(month.body.contains("Nothing here yet.") && !month.body.contains("aria-current=\"true\">All time"), "{}", month.body);
+    assert_eq!(app.browser().get("/me/projects").await.status, StatusCode::SEE_OTHER);
+    app.finish().await;
+}
