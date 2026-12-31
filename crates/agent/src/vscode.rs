@@ -1,6 +1,6 @@
 //! The folder a window of VS Code, or of an editor built on it, shows when it was opened from the editor itself, so that
-//! no process says which one it is. The window's title names it, and the editor's `storage.json` lists every folder opened
-//! since it started. Nothing read here leaves the device but the project it finds.
+//! no process says which one it is. The window's title names it, and the editor's `storage.json` lists the folders of its
+//! open windows. Nothing read here leaves the device but the project it finds.
 
 use std::fs;
 use std::path::{Path, PathBuf};

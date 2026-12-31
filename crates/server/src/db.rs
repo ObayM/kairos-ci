@@ -103,6 +103,8 @@ async fn apply(c: &mut deadpool_postgres::Client) -> Result<Vec<i32>> {
         if tx.query_opt("SELECT 1 FROM schema_migrations WHERE version = $1", &[&version]).await?.is_some() {
             continue;
         }
+        // While a change to a busy table waits for its lock, everyone else's writes wait behind it.
+        tx.batch_execute("SET LOCAL lock_timeout = '5s'").await?;
         tx.batch_execute(sql).await.with_context(|| format!("migration {version:04}_{name}"))?;
         tx.execute("INSERT INTO schema_migrations (version, name) VALUES ($1, $2)", &[&version, &name]).await?;
         tx.commit().await?;
