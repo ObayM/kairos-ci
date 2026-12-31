@@ -40,6 +40,8 @@ pub struct Status {
     pub left_alone: BTreeMap<String, String>,
     pub token_rejected: bool,
     pub update: Option<String>,
+    /// When the server last said this is the newest version.
+    pub newest_at: Option<f64>,
     pub signin: Signin,
     /// The tray offers the frames page while frames are on.
     #[serde(skip)]
@@ -47,6 +49,9 @@ pub struct Status {
     /// From when to when Kairos was off, while the tray says so.
     #[serde(skip)]
     pub was_off: Option<(f64, f64)>,
+    /// kairos-app is installed next to kairosd.
+    #[serde(skip)]
+    pub app: bool,
 }
 
 pub type Shared = Arc<RwLock<Status>>;
