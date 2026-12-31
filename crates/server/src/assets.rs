@@ -6,13 +6,14 @@ use axum::extract::Path;
 use axum::http::{header, HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 
-// Fonts come before the stylesheets that point at them: a stylesheet's `/static/<name>`
+// Fonts and images come before the stylesheets that point at them: a stylesheet's `/static/<name>`
 // references are rewritten to the hashed URLs of files listed earlier.
 const FILES: &[(&str, &[u8])] = &[
     ("fonts/funnel-display.woff2", include_bytes!("../static/fonts/funnel-display.woff2")),
     ("fonts/funnel-sans.woff2", include_bytes!("../static/fonts/funnel-sans.woff2")),
     ("fonts/plex-mono-400.woff2", include_bytes!("../static/fonts/plex-mono-400.woff2")),
     ("fonts/plex-mono-500.woff2", include_bytes!("../static/fonts/plex-mono-500.woff2")),
+    ("day.webp", include_bytes!("../static/day.webp")),
     ("fonts.css", include_bytes!("../static/fonts.css")),
     ("kairos.css", include_bytes!("../static/kairos.css")),
     ("landing.css", include_bytes!("../static/landing.css")),
@@ -22,7 +23,6 @@ const FILES: &[(&str, &[u8])] = &[
     ("app.js", include_bytes!("../static/app.js")),
     ("bars.js", include_bytes!("../static/bars.js")),
     ("day.mp4", include_bytes!("../static/day.mp4")),
-    ("day.webp", include_bytes!("../static/day.webp")),
     ("panel.webp", include_bytes!("../static/panel.webp")),
     ("kairos-web.mp4", include_bytes!("../static/kairos-web.mp4")),
     ("drip.js", include_bytes!("../static/drip.js")),
