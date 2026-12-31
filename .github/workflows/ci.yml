@@ -189,7 +189,9 @@ jobs:
           & "$dir\kairos.exe" doctor
           if ($LASTEXITCODE -ne 0) { Fail 'doctor failed' }
 
-          Stop-Process -Id (Kairosd)[0].ProcessId -Force
+          $ended = (Kairosd)[0].ProcessId
+          Stop-Process -Id $ended -Force
+          Wait-Process -Id $ended -Timeout 10 -ErrorAction SilentlyContinue
           $until = (Get-Date).AddSeconds(100)
           while ((Get-Date) -lt $until -and (Kairosd).Count -ne 1) { Start-Sleep -Seconds 5 }
           Running 'after kairosd was ended'
