@@ -280,7 +280,12 @@ function pickOS(k) {
   $('#os-p').setAttribute('aria-labelledby', 'os-' + k);
   $('#cmd').textContent = o.cmd;
   $('#copy').textContent = 'Copy';
-  $('#steps').innerHTML = `<li><div class="kb" aria-hidden="true">${o.open}</div><b>${o.what}</b><p>${o.how}</p></li><li><div class="kb" aria-hidden="true">${o.paste}</div><b>Paste the line</b><p>Copy the line above, paste it in and press Enter.</p></li><li><div class="kb" aria-hidden="true"><span class="hc">Sign in with Hack Club</span></div><b>Sign in</b><p>Your browser opens to sign in. After that, the clock sits in your ${o.where} and you're all set.</p></li>`;
+  $('#steps').innerHTML = `<li><div class="kb" aria-hidden="true">${o.open}</div><b>${o.what}</b><p>${o.how}</p></li><li><div class="kb" aria-hidden="true">${o.paste}</div><b>Paste the line</b><p>Copy the line above, paste it in and press Enter.</p></li><li><div class="kb"><a class="hc" href="${$('.bar-in').href}">Sign in with Hack Club</a></div><b>Sign in</b><p>Your browser opens to sign in. After that, the clock sits in your ${o.where} and you're all set.</p></li>`;
+}
+function initStrips() {
+  for (const ul of $$('.strip ul')) {
+    for (const li of [...ul.children]) { const c = li.cloneNode(true); c.setAttribute('aria-hidden', 'true'); ul.append(c); }
+  }
 }
 function initGet() {
   tablist($('.os'), (b) => pickOS(b.dataset.os));
@@ -368,7 +373,7 @@ function loop(ms) {
 document.fonts.load('700 100px "Funnel Display"').then(() => document.fonts.ready).then(() => {
   if (live() && !Cells.init($('#cells'))) root.classList.replace('live', 'still');
   if (live()) root.classList.add('cells-on');
-  App.init(); Pad.init(); new Viewer($('#viewer')); Tunnel.init(); initPrivate(); Panel.init(); First.init(); initGet(); initInput();
+  App.init(); Pad.init(); new Viewer($('#viewer')); Tunnel.init(); initPrivate(); Panel.init(); First.init(); initStrips(); initGet(); initInput();
   const all = () => { if (live()) Cells.size(); build(); Scene.measure(); Tunnel.p = Tunnel.box = null; Scene.q = null; };
   let w = innerWidth, h = innerHeight, wait;
   all();
