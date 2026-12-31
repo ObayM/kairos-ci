@@ -305,10 +305,6 @@ fn show(app: &App, (days, day, shown): Loaded) {
         s.grid = Grid::default();
     });
     app.set_frames_count(pictures as i32);
-    with(|s| {
-        app.set_frames_apps(s.shown.frames.iter().map(|f| &f.app).collect::<HashSet<_>>().len() as i32);
-        app.set_frames_shared(s.pictures().filter(|(f, _)| f.shared).count() as i32);
-    });
     if projects != before {
         let all: Vec<Option<&str>> = projects.iter().map(|p| Some(p.as_str())).collect();
         let chosen = usize::try_from(app.get_chosen_project()).ok();

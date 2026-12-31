@@ -66,7 +66,8 @@ pub fn run(on_frames: bool) -> Result<()> {
     slint::BackendSelector::new().backend_name("winit".into()).renderer_name("software".into()).select()?;
     let app = App::new()?;
     let _ = slint::set_xdg_app_id("kairos");
-    app.set_mark(draw::mark(6, [0xff, 0xff, 0xff]));
+    app.set_mark(draw::mark(3, [0xff, 0xff, 0xff]));
+    app.set_tab_icons(view::model(draw::tabs().into()));
     // Shows on a light taskbar and on a dark one, like the tray icon on Linux.
     app.set_window_icon(draw::mark(7, [0x7a, 0x70, 0xe6]));
 
@@ -282,7 +283,7 @@ fn show_day(app: &App, day: Day, is_today: bool) {
 }
 
 fn draw_dial(app: &App) {
-    let cell = (300.0 * app.window().scale_factor() / 25.0).round().max(1.0) as u32;
+    let cell = (9.0 * app.window().scale_factor()).round().max(1.0) as u32;
     with(|s| {
         if let Some(day) = &s.day {
             let lit = s.lit.and_then(|i| view::shown_sessions(day).get(i).map(|s| (s.start, s.end)));
@@ -325,7 +326,6 @@ fn load_tools(weak: Weak<App>) {
         let _ = weak.upgrade_in_event_loop(move |app| {
             app.set_device(name.into());
             app.set_fresh(fresh);
-            app.set_found((ai.len() + editors.len()) as i32);
             let row = |name: &str, note: String| ToolRow { name: name.into(), note: note.into() };
             app.set_ai_tools(view::model(ai.iter().map(|t| row(t.name, t.used.map_or_else(String::new, |u| tools::last_used(u, today())))).collect()));
             app.set_editors(view::model(editors.iter().map(|t| row(t.name, "Hackatime plugin added".into())).collect()));
