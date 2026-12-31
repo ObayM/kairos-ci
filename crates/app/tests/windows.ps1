@@ -87,7 +87,12 @@ New-Item -Force $off | Out-Null; New-ItemProperty $off Kairos -PropertyType Bina
 Is 'off in Task Manager' (bin\kairos autostart) 'off'
 bin\kairos autostart on | Out-Null; Is 'and on again' (bin\kairos autostart) 'on'
 Press 'Settings' 2; Press 'Start when I log in' 2; Is 'and off' (bin\kairos autostart) 'off'
-Press 'Copy report' 25; Shot 'copied'; Is 'copies the report' ((Get-Clipboard -Raw) -match '^Kairos doctor') $true
+Press 'Tell us' 2
+Press 'What were you doing?'; [System.Windows.Forms.SendKeys]::SendWait('Two hours in OpenCode after lunch'); Start-Sleep 1; Shot 'missing-form'
+Press 'Copy'; Is 'copies the report' ((Get-Clipboard -Raw) -match '^kind: missing') $true
+Press 'Send' 2; Shot 'missing-failed'
+Press 'Send' 2; Shot 'missing-sent'
+Press 'Done'
 Press 'Sign out' 2; Shot 'signed-out'; Is 'signs out' (Test-Path $account) $false
 Press 'Sign in' 12; Shot 'signed-in'; Is 'signs in' ((Get-Content $account -ErrorAction SilentlyContinue | ConvertFrom-Json).username) 'grace'
 Stop-Process -Id $p.Id, $site.Id

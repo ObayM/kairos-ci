@@ -66,6 +66,7 @@ pub fn spawn(dir: PathBuf, status: Shared) {
                     diag!("kairosd: update failed: {e:#}");
                 }
             }
+            status::set(&status, |s| s.update_failing = failures > 0);
             alive::rest(|| thread::sleep(delay(failures, jitter())));
         }
     });

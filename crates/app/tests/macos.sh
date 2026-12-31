@@ -58,8 +58,13 @@ for i in $(seq 20); do pgrep -x kairosd > /dev/null && break; sleep .5; done; sl
 is "off leaves a running one alone" "$(launchctl print "gui/$(id -u)/dev.obayy.kairos" | grep -q 'state = running' && echo yes)" yes
 # The window has to have seen it first, and looks every 5 seconds.
 sleep 6; shot running; pid=$(pgrep -x kairosd); kill -9 "$pid"; sleep 7; shot starting-again; sleep 7; now=$(pgrep -x kairosd); is "and launchd still starts it again" "$([ -n "$now" ] && [ "$now" != "$pid" ] && echo yes)" yes
-press -114 450 20; shot copied; is "copies the report" "$(pbpaste | head -1 | cut -c1-13)" "Kairos doctor"
-press -101 537 2; shot signed-out; is "signs out" "$(ls "$KAIROS_DIR/account.json" 2> /dev/null)" ""
+press -97 440 2
+press 505 276; says 'keystroke "Two hours in OpenCode after lunch"'; sleep 1; shot missing-form
+press 538 590; is "copies the report" "$(pbpaste | head -1)" "kind: missing"
+press 450 590 2; shot missing-failed
+press 450 590 2; shot missing-sent
+press 450 $(((wh - 28) / 2 + 40))
+press -101 517 2; shot signed-out; is "signs out" "$(ls "$KAIROS_DIR/account.json" 2> /dev/null)" ""
 press 72 408 4; for i in $(seq 60); do grep -qs grace "$KAIROS_DIR/account.json" && break; sleep 1; done; shot signed-in; is "signs in" "$(grep -o grace "$KAIROS_DIR/account.json")" grace
 launchctl bootout "gui/$(id -u)/dev.obayy.kairos"; bin/kairos-app; press 688 34 12; shot stopped-14; sleep 14; shot stopped-28; kill $app $site; sleep 1
 

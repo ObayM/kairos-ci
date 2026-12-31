@@ -187,6 +187,7 @@ pub fn router(st: St) -> Router {
         .route("/api/v1/device/exchange", post(api::device::exchange).layer(DefaultBodyLimit::max(4 * KB)))
         .route("/api/v1/device/me", get(api::device::me))
         .route("/api/v1/device/logout", post(api::device::logout))
+        .route("/api/v1/missing", post(api::missing::send).layer(DefaultBodyLimit::max(16 * KB)))
         .route("/api/v1/events", post(api::events::upload).layer(DefaultBodyLimit::max(8 * KB * KB)))
         .route("/api/v1/tokens", get(tokens::state).post(tokens::upload).layer(DefaultBodyLimit::max(KB * KB)))
         .route("/api/v1/labels", get(labels::state).post(labels::upload).layer(DefaultBodyLimit::max(KB * KB)))
