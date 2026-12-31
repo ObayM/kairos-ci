@@ -1,0 +1,237 @@
+--- ref/index.html
++++ ref/index.html
+@@ -2 +2 @@
+-<html lang="en" class="still no-js">
++<html lang="en">
+@@ -9,10 +9,5 @@
+-<meta property="og:type" content="website">
+-<meta property="og:title" content="Kairos: track your focus time">
+-<meta property="og:description" content="Kairos tracks your focus time while you code, with or without AI. Works with Claude Code, Codex, OpenCode and more.">
+-<meta property="og:image" content="{{ base.public_url }}/og.png">
+-<meta name="twitter:card" content="summary_large_image">
+-<link rel="icon" href="/favicon.svg">
+-<link rel="stylesheet" href="{{ base.fonts_css }}">
+-<link rel="stylesheet" href="{{ base.landing_css }}">
+-<script nonce="{{ base.nonce }}">
+-  document.documentElement.className = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'still' : 'live';
++<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 9' fill='%233a33a3' shape-rendering='crispEdges'%3E%3Cpath d='M3 0h3v1H3zM1 1h7v1H1zM1 2h2v1H1zM4 2h4v1H4zM0 3h2v1H0zM4 3h2v1H4zM7 3h2v1H7zM0 4h2v2H0zM7 4h2v2H7zM1 6h2v1H1zM6 6h2v1H6zM1 7h7v1H1zM3 8h3v1H3z'/%3E%3C/svg%3E">
++<link rel="stylesheet" href="style.css">
++<script>
++  if (matchMedia('(prefers-reduced-motion: reduce)').matches) document.documentElement.classList.add('still');
++  else document.documentElement.classList.add('live');
+@@ -22 +16,0 @@
+-{% include "banner.html" %}
+@@ -32 +26 @@
+-    <a href="{{ base.public_url }}/leaderboards" style="--c:var(--typing)">Leaderboards</a>
++    <a href="https://kairos.hackclub.com/leaderboards" style="--c:var(--typing)">Leaderboards</a>
+@@ -34 +28 @@
+-  <a class="bar-in" href="{{ base.public_url }}/auth/login">Sign in</a>
++  <a class="bar-in" href="https://kairos.hackclub.com/auth/login">Sign in</a>
+@@ -47 +41 @@
+-    <p class="cta"><a class="pxb" href="#get">Get Kairos</a><button class="pxb quiet" type="button" id="watch"><svg viewBox="0 0 7 7" aria-hidden="true"><path d="M1 0h2v7H1zM3 1h1v5H3zM4 2h1v3H4zM5 3h1v1H5z"/></svg>Watch the video</button><noscript><a class="pxb quiet" href="{{ base.kairos_web_mp4 }}">Watch the video</a></noscript></p>
++    <p class="cta"><a class="pxb" href="#get">Get Kairos</a><button class="pxb quiet" type="button" id="watch"><svg viewBox="0 0 7 7" aria-hidden="true"><path d="M1 0h2v7H1zM3 1h1v5H3zM4 2h1v3H4zM5 3h1v1H5z"/></svg>Watch the video</button></p>
+@@ -52,2 +46,2 @@
+-      <video id="hero-day" data-src="{{ base.day_mp4 }}" poster="{{ base.day_webp }}" width="1680" height="1110" muted playsinline preload="auto" aria-label="The Kairos app on a sample day, from 09:15 to 18:02. It ends on 4 hours 41 minutes of focus time in two projects."></video></div>
+-    <img class="hero-panel" src="{{ base.panel_webp }}" width="704" height="802" alt="The small Kairos panel: 4 hours 41 minutes today, in two projects.">
++      <video id="hero-day" src="day.mp4" width="1680" height="1110" muted playsinline preload="auto" aria-label="The Kairos app on a sample day, from 09:15 to 18:02. It ends on 4 hours 41 minutes of focus time in two projects."></video></div>
++    <img class="hero-panel" src="panel.webp" width="704" height="802" alt="The small Kairos panel: 4 hours 41 minutes today, in two projects.">
+@@ -136,8 +130,2 @@
+-    <div class="edge" id="edge" role="table" aria-label="What stays on your device and what is sent">
+-      <div class="eh" role="row"><span role="columnheader">Stays with you</span><span role="columnheader">Goes to Kairos</span></div>
+-      <div role="row" style="--c:var(--typing)"><div class="in-c" role="cell"><span>add a double jump to the player</span></div><div class="out-c" role="cell"><p><b>7 words</b>, and when you sent them</p></div></div>
+-      <div role="row" style="--c:var(--reading)"><div class="in-c" role="cell"><span>Done. Press space again in the air.</span></div><div class="out-c" role="cell"><p><b>14s</b> of reading</p></div></div>
+-      <div role="row" style="--c:var(--editing)"><div class="in-c" role="cell"><span>const DOUBLE_JUMP = 0.8;</span></div><div class="out-c" role="cell"><p><b>src/player.js</b>, changed in <b>platformer</b></p></div></div>
+-      <div role="row" style="--c:var(--testing)"><div class="in-c" role="cell"><span>window title: "platformer - localhost:5173"</span></div><div class="out-c" role="cell"><p><b>2m 10s</b> of testing</p></div></div>
+-    </div>
+-    <p class="after">Kairos also sends what kind of app was in front (like an editor or a terminal) and when you made a commit. It's open source under AGPL-3.0, so you can <a href="https://github.com/hackclub/kairos">read the code yourself</a>. Full details are in the <a href="{{ base.public_url }}/privacy">privacy policy</a>.</p>
++    <div class="edge" id="edge" role="table" aria-label="What stays on your device and what is sent"></div>
++    <p class="after">Kairos also sends what kind of app was in front (like an editor or a terminal) and when you made a commit. It's open source under AGPL-3.0, so you can <a href="https://github.com/hackclub/kairos">read the code yourself</a>. Full details are in the <a href="../privacy-1/index.html">privacy policy</a>.</p>
+@@ -157 +145 @@
+-      <p><b>Running a Hack Club program?</b> Read people's hours through the <a href="{{ base.public_url }}/docs">API</a>.</p>
++      <p><b>Running a Hack Club program?</b> Read people's hours through the <a href="https://kairos.hackclub.com/docs">API</a>.</p>
+@@ -166,7 +154 @@
+-    <p class="phone">On your phone right now? Open {{ base.host }} on the device you code on.</p>
+-    <div id="commands">
+-      <p>Windows</p>
+-      <div class="cmd"><code id="powershell">irm {{ base.public_url }}/install.ps1 | iex</code></div>
+-      <p>macOS and Linux</p>
+-      <div class="cmd"><code id="shell">curl -fsSL {{ base.public_url }}/install.sh | sh</code></div>
+-    </div>
++    <p class="phone">On your phone right now? Open kairos.hackclub.com on the device you code on.</p>
+@@ -195 +177 @@
+-          <li><a href="{{ base.public_url }}/privacy" style="--c:var(--reading)">Privacy</a></li>
++          <li><a href="../privacy-1/index.html" style="--c:var(--reading)">Privacy</a></li>
+@@ -198,3 +180,3 @@
+-          <li><a href="{{ base.public_url }}/auth/login" style="--c:var(--editing)">Sign in</a></li>
+-          <li><a href="{{ base.public_url }}/leaderboards" style="--c:var(--typing)">Leaderboards</a></li>
+-          <li><a href="{{ base.public_url }}/docs" style="--c:var(--agent)">For programs</a></li>
++          <li><a href="https://kairos.hackclub.com/auth/login" style="--c:var(--editing)">Sign in</a></li>
++          <li><a href="https://kairos.hackclub.com/leaderboards" style="--c:var(--typing)">Leaderboards</a></li>
++          <li><a href="https://kairos.hackclub.com/docs" style="--c:var(--agent)">For programs</a></li>
+@@ -209,6 +191,6 @@
+-<dialog id="video" aria-label="Kairos in under a minute"><video data-src="{{ base.kairos_web_mp4 }}" controls playsinline preload="none"></video><button class="pxb inv" type="button">Close</button></dialog>
+-<script defer src="{{ base.cells_js }}" nonce="{{ base.nonce }}"></script>
+-<script defer src="{{ base.sprite_js }}" nonce="{{ base.nonce }}"></script>
+-<script defer src="{{ base.app_js }}" nonce="{{ base.nonce }}"></script>
+-<script defer src="{{ base.landing_js }}" nonce="{{ base.nonce }}"></script>
+-<script defer src="{{ base.bars_js }}" nonce="{{ base.nonce }}"></script>
++<dialog id="video" aria-label="Kairos in under a minute"><video src="../video/kairos-0.2.0.mp4" controls playsinline preload="none"></video><button class="pxb inv" type="button">Close</button></dialog>
++<script src="cells.js"></script>
++<script src="sprite.js"></script>
++<script src="app.js"></script>
++<script src="page.js"></script>
++<script src="bars.js"></script>
+--- ref/privacy.html
++++ ref/privacy.html
+@@ -7,4 +7,2 @@
+-<link rel="icon" href="/favicon.svg">
+-<link rel="stylesheet" href="{{ base.fonts_css }}">
+-<link rel="stylesheet" href="{{ base.landing_css }}">
+-<link rel="stylesheet" href="{{ base.privacy_css }}">
++<link rel="stylesheet" href="style.css">
++<link rel="stylesheet" href="privacy.css">
+@@ -13 +10,0 @@
+-{% include "banner.html" %}
+@@ -16 +13 @@
+-  <a class="brand" href="{{ base.public_url }}/"><i class="mark"></i>Kairos</a>
++  <a class="brand" href="../landing-6/index.html"><i class="mark"></i>Kairos</a>
+@@ -18,2 +15,2 @@
+-    <a href="{{ base.public_url }}/#app" style="--c:var(--testing)">The app</a>
+-    <a href="{{ base.public_url }}/#frames" style="--c:var(--making)">Frames</a>
++    <a href="../landing-6/index.html#app" style="--c:var(--testing)">The app</a>
++    <a href="../landing-6/index.html#frames" style="--c:var(--making)">Frames</a>
+@@ -21 +18 @@
+-    <a href="{{ base.public_url }}/leaderboards" style="--c:var(--typing)">Leaderboards</a>
++    <a href="https://kairos.hackclub.com/leaderboards" style="--c:var(--typing)">Leaderboards</a>
+@@ -23,2 +20,2 @@
+-  {% if base.user.is_some() %}<a class="bar-in" href="{{ base.public_url }}/me">Dashboard</a>{% else %}<a class="bar-in" href="{{ base.public_url }}/auth/login">Sign in</a>{% endif %}
+-  <a class="pxb" href="{{ base.public_url }}/#get">Get Kairos</a>
++  <a class="bar-in" href="https://kairos.hackclub.com/auth/login">Sign in</a>
++  <a class="pxb" href="../landing-6/index.html#get">Get Kairos</a>
+@@ -186 +183 @@
+-    <p class="date">Last changed <mark>{{ date }}</mark></p>
++    <p class="date">Last changed <mark>[release day]</mark></p>
+@@ -198,2 +195,2 @@
+-          <li><a href="{{ base.public_url }}/#app" style="--c:var(--testing)">The app</a></li>
+-          <li><a href="{{ base.public_url }}/#frames" style="--c:var(--making)">Frames</a></li>
++          <li><a href="../landing-6/index.html#app" style="--c:var(--testing)">The app</a></li>
++          <li><a href="../landing-6/index.html#frames" style="--c:var(--making)">Frames</a></li>
+@@ -203,3 +200,3 @@
+-          <li>{% if base.user.is_some() %}<a href="{{ base.public_url }}/me" style="--c:var(--editing)">Dashboard</a>{% else %}<a href="{{ base.public_url }}/auth/login" style="--c:var(--editing)">Sign in</a>{% endif %}</li>
+-          <li><a href="{{ base.public_url }}/leaderboards" style="--c:var(--typing)">Leaderboards</a></li>
+-          <li><a href="{{ base.public_url }}/docs" style="--c:var(--agent)">For programs</a></li>
++          <li><a href="https://kairos.hackclub.com/auth/login" style="--c:var(--editing)">Sign in</a></li>
++          <li><a href="https://kairos.hackclub.com/leaderboards" style="--c:var(--typing)">Leaderboards</a></li>
++          <li><a href="https://kairos.hackclub.com/docs" style="--c:var(--agent)">For programs</a></li>
+@@ -209 +206 @@
+-      <a class="pxb inv" href="{{ base.public_url }}/#get">Get Kairos</a>
++      <a class="pxb inv" href="../landing-6/index.html#get">Get Kairos</a>
+--- ref/style.css
++++ ref/style.css
+@@ -0,0 +1,4 @@
++@font-face { font-family: 'Funnel Display'; font-weight: 500 800; font-display: block; src: url(fonts/funnel-display.woff2) format('woff2'); }
++@font-face { font-family: 'Funnel Sans'; font-weight: 400 600; font-display: swap; src: url(fonts/funnel-sans.woff2) format('woff2'); }
++@font-face { font-family: 'IBM Plex Mono'; font-weight: 400; font-display: swap; src: url(fonts/plex-mono-400.woff2) format('woff2'); }
++@font-face { font-family: 'IBM Plex Mono'; font-weight: 500; font-display: swap; src: url(fonts/plex-mono-500.woff2) format('woff2'); }
+@@ -4 +8 @@
+-  --typing: #ffd166; --reading: #6ee7c8; --editing: #ff8fab; --testing: #8fd3ff; --bridging: #a8e6a3; --making: #e9a6f0; --agent: #a297f5;
++  --typing: #ffd166; --reading: #6ee7c8; --editing: #ff8fab; --testing: #8fd3ff; --bridging: #a8e6a3; --terminal: #c3c8f5; --making: #e9a6f0; --agent: #a297f5;
+@@ -435,9 +438,0 @@
+-
+-.testmode { background: var(--typing); text-align: center; font-size: 14px; font-weight: 600; padding: 8px 16px; }
+-.no-js .tray, .no-js #watch, .no-js .cap-b, .no-js .bars, .no-js .seg, .no-js .win,
+-.no-js #open-panel, .no-js .studio-h, .no-js .studio-g, .no-js .moment p span:first-child,
+-.no-js .os, .no-js #os-p, html:not(.no-js) #commands { display: none; }
+-.no-js #commands p { margin: 20px 0 8px; }
+-@media (min-width: 1001px) and (orientation: landscape) {
+-  .no-js h1 { --h1: 6.4vw; }
+-}
+--- ref/page.js
++++ ref/page.js
+@@ -6,0 +7 @@
++/* ---- your time on this page ---- */
+@@ -34,0 +36 @@
++/* ---- the menu bar panel ---- */
+@@ -70,0 +73 @@
++/* ---- the headline ---- */
+@@ -161,0 +165 @@
++/* ---- the scroll scene ---- */
+@@ -229,0 +234 @@
++/* ---- frames flying past ---- */
+@@ -258,11 +263,24 @@
+-function initPrivate() {
+-  const io = new IntersectionObserver((entries) => {
+-    for (const e of entries) {
+-      if (!e.isIntersecting) continue;
+-      e.target.classList.add('go');
+-      io.unobserve(e.target);
+-    }
+-  }, { rootMargin: '0px 0px -18% 0px' });
+-  $$('#edge > div:not(.eh)').forEach((r) => io.observe(r));
+-}
+-
++/* ---- the edge of your device ---- */
++const Private = {
++  rows() {
++    return [
++      ['typing', 'add a double jump to the player', '<b>7 words</b>, and when you sent them'],
++      ['reading', 'Done. Press space again in the air.', '<b>14s</b> of reading'],
++      ['editing', 'const DOUBLE_JUMP = 0.8;', '<b>src/player.js</b>, changed in <b>platformer</b>'],
++      ['testing', 'window title: "platformer - localhost:5173"', '<b>2m 10s</b> of testing'],
++    ];
++  },
++  init() {
++    $('#edge').innerHTML = '<div class="eh" role="row"><span role="columnheader">Stays with you</span><span role="columnheader">Goes to Kairos</span></div>' + this.rows().map(([k]) => `<div role="row" style="--c:${color(k)}"><div class="in-c" role="cell"><span></span></div><div class="out-c" role="cell"><p></p></div></div>`).join('');
++    this.fill();
++    const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('go'); io.unobserve(e.target); } }), { rootMargin: '0px 0px -18% 0px' });
++    $$('#edge > div:not(.eh)').forEach((r) => io.observe(r));
++  },
++  fill() {
++    const rows = $$('#edge > div:not(.eh)');
++    if (!rows.length) return;
++    this.rows().forEach(([, a, b], i) => { const s = $('.in-c span', rows[i]), p = $('.out-c p', rows[i]); if (s.textContent !== a) s.textContent = a; if (p.innerHTML !== b) p.innerHTML = b; });
++  },
++};
++
++/* ---- install ---- */
+@@ -270,3 +288,3 @@
+-  win: { cmd: $('#powershell').textContent, open: '<kbd style="--d:0">Win</kbd><span class="ty"><span style="--n:10;--d:.6">powershell</span></span><kbd style="--d:2">Enter</kbd>', what: 'Open PowerShell', how: 'Press the Windows key, type powershell and press Enter. A text window opens (that\'s the terminal).', paste: '<kbd style="--d:3">Ctrl</kbd><kbd style="--d:3.1">V</kbd><kbd style="--d:3.8">Enter</kbd>', where: 'tray, next to the clock' },
+-  mac: { cmd: $('#shell').textContent, open: '<kbd style="--d:0">⌘</kbd><kbd style="--d:.1">Space</kbd><span class="ty"><span style="--n:8;--d:.7">terminal</span></span><kbd style="--d:2">Enter</kbd>', what: 'Open Terminal', how: 'Press Command + Space, type terminal and press Enter.', paste: '<kbd style="--d:3">⌘</kbd><kbd style="--d:3.1">V</kbd><kbd style="--d:3.8">Enter</kbd>', where: 'menu bar' },
+-  linux: { cmd: $('#shell').textContent, open: '<kbd style="--d:0">Ctrl</kbd><kbd style="--d:.1">Alt</kbd><kbd style="--d:.2">T</kbd>', what: 'Open your terminal', how: 'This shortcut works on most setups. Otherwise open Terminal from your apps.', paste: '<kbd style="--d:3">Ctrl</kbd><kbd style="--d:3.1">Shift</kbd><kbd style="--d:3.2">V</kbd><kbd style="--d:3.9">Enter</kbd>', where: 'tray' },
++  win: { cmd: 'irm https://kairos.hackclub.com/install.ps1 | iex', open: '<kbd style="--d:0">Win</kbd><span class="ty"><span style="--n:10;--d:.6">powershell</span></span><kbd style="--d:2">Enter</kbd>', what: 'Open PowerShell', how: 'Press the Windows key, type powershell and press Enter. A text window opens (that\'s the terminal).', paste: '<kbd style="--d:3">Ctrl</kbd><kbd style="--d:3.1">V</kbd><kbd style="--d:3.8">Enter</kbd>', where: 'tray, next to the clock' },
++  mac: { cmd: 'curl -fsSL https://kairos.hackclub.com/install.sh | sh', open: '<kbd style="--d:0">⌘</kbd><kbd style="--d:.1">Space</kbd><span class="ty"><span style="--n:8;--d:.7">terminal</span></span><kbd style="--d:2">Enter</kbd>', what: 'Open Terminal', how: 'Press Command + Space, type terminal and press Enter.', paste: '<kbd style="--d:3">⌘</kbd><kbd style="--d:3.1">V</kbd><kbd style="--d:3.8">Enter</kbd>', where: 'menu bar' },
++  linux: { cmd: 'curl -fsSL https://kairos.hackclub.com/install.sh | sh', open: '<kbd style="--d:0">Ctrl</kbd><kbd style="--d:.1">Alt</kbd><kbd style="--d:.2">T</kbd>', what: 'Open your terminal', how: 'This shortcut works on most setups. Otherwise open Terminal from your apps.', paste: '<kbd style="--d:3">Ctrl</kbd><kbd style="--d:3.1">Shift</kbd><kbd style="--d:3.2">V</kbd><kbd style="--d:3.9">Enter</kbd>', where: 'tray' },
+@@ -299,0 +318 @@
++/* ---- the first screen's day, and the video ---- */
+@@ -303,5 +322,2 @@
+-    if (live() && v.offsetWidth) {
+-      v.src = v.dataset.src;
+-      v.removeAttribute('poster');
+-      setTimeout(() => v.play().catch(() => {}), 1500);
+-    }
++    if (live() && v.offsetWidth) setTimeout(() => v.play().catch(() => {}), 1500);
++    else { v.poster = 'day.webp'; v.removeAttribute('src'); }
+@@ -310,11 +326,2 @@
+-    const watch = $('#watch');
+-    watch.onclick = () => {
+-      dlg.showModal();
+-      if (!film.src) film.src = film.dataset.src;
+-      film.currentTime = 0;
+-      film.play().catch(() => {});
+-    };
+-    dlg.onclose = () => {
+-      film.pause();
+-      watch.focus({ preventScroll: true });
+-    };
++    $('#watch').onclick = () => { dlg.showModal(); film.currentTime = 0; film.play().catch(() => {}); };
++    dlg.onclose = () => film.pause();
+@@ -325,0 +333 @@
++/* ---- pointer, links ---- */
+@@ -348,0 +357 @@
++/* ---- go ---- */
+@@ -369 +378 @@
+-  App.init(); Pad.init(); new Viewer($('#viewer')); Tunnel.init(); initPrivate(); Panel.init(); First.init(); initGet(); initInput();
++  App.init(); Pad.init(); new Viewer($('#viewer')); Tunnel.init(); Private.init(); Panel.init(); First.init(); initGet(); initInput();
+@@ -376 +385 @@
+-  if (['#top', '#day', '#app', '#frames', '#private', '#get'].includes(location.hash)) goTo(location.hash);
++  if (location.hash && $(location.hash)) goTo(location.hash);
