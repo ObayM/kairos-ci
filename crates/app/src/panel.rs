@@ -138,12 +138,12 @@ pub fn run(args: &[String]) -> Result<Left> {
     #[cfg(target_os = "linux")]
     let anchor = anchor.filter(|_| hyprland.is_none());
 
+    panel.show()?;
+    // The window itself opens with the event loop. Only now are the rows there, and so its height.
     #[cfg(target_os = "linux")]
     if let Some((x, y)) = hyprland.as_ref().and_then(|p| p.spot((panel.get_wide(), panel.get_tall()))) {
         panel.window().set_position(slint::PhysicalPosition::new(x, y));
     }
-
-    panel.show()?;
     let opened = Instant::now();
     let focused = Rc::new(Cell::new(false));
     // When the pointer was last on it. None while it is.
