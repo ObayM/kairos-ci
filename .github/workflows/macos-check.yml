@@ -25,14 +25,443 @@ jobs:
           done
       - name: build
         timeout-minutes: 8
-        run: cargo test -p kairos-agent --locked --no-run && cargo build -p kairos-agent --locked
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+        run: |
+          set -eu
+          cargo test -p kairos-agent --locked --no-run
+          cargo build -p kairos-agent --locked
+          otool -l target/debug/kairosd | grep -A4 LC_BUILD_VERSION | grep -q 'minos 12.0'
+          ! otool -L target/debug/kairosd | grep -q ScreenCaptureKit
       - name: unit tests
         timeout-minutes: 2
         run: cargo test -p kairos-agent --locked
       - name: backend against real apps
         if: ${{ !cancelled() }}
         timeout-minutes: 4
-        run: cargo test -p kairos-agent --locked -- --ignored --nocapture --test-threads=1
+        env:
+          KAIROS_FRAME_OUT_DIR: ${{ runner.temp }}/frames-out
+        run: |
+          set -eu
+          mkdir -p "$KAIROS_FRAME_OUT_DIR"
+          system_profiler SPDisplaysDataType || true
+          cargo test -p kairos-agent --locked -- --ignored --nocapture --test-threads=1 --skip macos_capture_reports_denied_without_permission
+      - name: LaunchAgent denied-permission unit test
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        env:
+          OUT: ${{ runner.temp }}/frames-out
+        run: |
+          set -eu
+          mkdir -p "$OUT"
+          test_bin=$(cargo test -p kairos-agent --locked --no-run --message-format=json | jq -r 'select(.target.name == "kairosd" and .profile.test == true and .executable != null) | .executable' | tail -1)
+          open -a TextEdit
+          sleep 2
+          uid=$(id -u)
+          plist="$RUNNER_TEMP/dev.obayy.kairos.denied.plist"
+          cat > "$plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>Label</key><string>dev.obayy.kairos.denied</string>
+            <key>ProgramArguments</key><array>
+              <string>$test_bin</string>
+              <string>platform::macos::capture::tests::macos_capture_reports_denied_without_permission</string>
+              <string>--ignored</string>
+              <string>--exact</string>
+              <string>--nocapture</string>
+            </array>
+            <key>RunAtLoad</key><true/>
+            <key>ProcessType</key><string>Background</string>
+            <key>StandardOutPath</key><string>$OUT/denied-test.stdout</string>
+            <key>StandardErrorPath</key><string>$OUT/denied-test.stderr</string>
+          </dict>
+          </plist>
+          PLIST
+          launchctl bootout "gui/$uid/dev.obayy.kairos.denied" 2>/dev/null || true
+          launchctl bootstrap "gui/$uid" "$plist"
+          for _ in $(seq 30); do
+            grep -q 'test result:' "$OUT/denied-test.stdout" 2>/dev/null && break
+            sleep 0.5
+          done
+          launchctl bootout "gui/$uid/dev.obayy.kairos.denied" 2>/dev/null || true
+          cat "$OUT/denied-test.stdout" "$OUT/denied-test.stderr" 2>/dev/null || true
+          grep -q 'test result: ok. 1 passed' "$OUT/denied-test.stdout"
+      - name: grant, auto-restart, no-prompt-on-poll, and signing survival (items 1, 2, 3, 5)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        env:
+          OUT: ${{ runner.temp }}/frames-out
+        run: |
+          set -eu
+          mkdir -p "$OUT"
+          uid=$(id -u)
+          TCC_DB="/Library/Application Support/com.apple.TCC/TCC.db"
+
+          echo "=== SIP & TCC.db check ==="
+          csrutil status || true
+          sudo sqlite3 "$TCC_DB" ".schema access"
+
+          # Temporary self-signed code-signing cert (exists only on this runner).
+          sign_dir="$RUNNER_TEMP/ci-sign"
+          mkdir -p "$sign_dir"
+          cat > "$sign_dir/cert.cnf" <<'CNF'
+          [req]
+          distinguished_name = dn
+          x509_extensions = v3_codesign
+          prompt = no
+          [dn]
+          CN = Kairos CI Test Signer
+          [v3_codesign]
+          basicConstraints = critical, CA:false
+          keyUsage = critical, digitalSignature
+          extendedKeyUsage = critical, codeSigning
+          CNF
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 \
+            -keyout "$sign_dir/key.pem" -out "$sign_dir/cert.pem" -config "$sign_dir/cert.cnf" 2>/dev/null
+          cert_sha=$(openssl x509 -in "$sign_dir/cert.pem" -noout -fingerprint -sha1 | sed 's/.*=//;s/://g')
+          p12_pass="ci-test-p12-pass"
+          kc_pass="ci-test-kc-pass"
+          openssl pkcs12 -export -legacy -inkey "$sign_dir/key.pem" -in "$sign_dir/cert.pem" \
+            -out "$sign_dir/sign.p12" -passout "pass:$p12_pass" 2>/dev/null || \
+            openssl pkcs12 -export -inkey "$sign_dir/key.pem" -in "$sign_dir/cert.pem" \
+            -out "$sign_dir/sign.p12" -passout "pass:$p12_pass"
+          kc="$sign_dir/sign.keychain-db"
+          security create-keychain -p "$kc_pass" "$kc"
+          security set-keychain-settings -lut 1800 "$kc"
+          security unlock-keychain -p "$kc_pass" "$kc"
+          security import "$sign_dir/sign.p12" -k "$kc" -P "$p12_pass" -T /usr/bin/codesign >/dev/null
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$kc_pass" "$kc" >/dev/null
+          orig_keychains=$(security list-keychains -d user | tr -d '"')
+          security list-keychains -d user -s "$kc" $orig_keychains
+          echo "Created temp cert SHA1=$cert_sha"
+
+          grant_tcc() {
+            local service="$1" client="$2" client_type="$3" target="$4"
+            local req blob
+            req=$(codesign -d -r- "$target" 2>&1 | sed -n 's/^#* *designated => //p')
+            echo "grant_tcc: service=$service client=$client type=$client_type req=$req"
+            blob="$sign_dir/csreq.bin"
+            rm -f "$blob"
+            csreq -r="$req" -b "$blob"
+            sudo python3 - "$TCC_DB" "$service" "$client" "$client_type" "$blob" <<'PY'
+          import sqlite3, sys, time
+          db_path, service, client, ctype, blob_path = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5]
+          with open(blob_path, "rb") as f:
+              csreq = f.read()
+          conn = sqlite3.connect(db_path)
+          cols = [r[1] for r in conn.execute("PRAGMA table_info(access)").fetchall()]
+          vals = {
+              "service": service,
+              "client": client,
+              "client_type": ctype,
+              "auth_value": 2,
+              "auth_reason": 4,
+              "auth_version": 1,
+              "csreq": csreq,
+              "policy_id": None,
+              "indirect_object_identifier_type": None,
+              "indirect_object_identifier": "UNUSED",
+              "indirect_object_code_identity": None,
+              "flags": 0,
+              "last_modified": int(time.time()),
+          }
+          use = [c for c in cols if c in vals]
+          placeholders = ",".join("?" for _ in use)
+          conn.execute(
+              f"INSERT OR REPLACE INTO access ({','.join(use)}) VALUES ({placeholders})",
+              [vals[c] for c in use],
+          )
+          conn.commit()
+          conn.close()
+          PY
+          }
+
+          run_preflight_under_launchd() {
+            local label="$1" bin="$2" out_file="$3"
+            local plist="$sign_dir/$label.plist"
+            rm -f "$out_file"
+            cat > "$plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>Label</key><string>$label</string>
+            <key>ProgramArguments</key><array>
+              <string>$bin</string>
+              <string>--preflight-capture</string>
+            </array>
+            <key>RunAtLoad</key><true/>
+            <key>StandardOutPath</key><string>$out_file</string>
+          </dict>
+          </plist>
+          PLIST
+            launchctl bootout "gui/$uid/$label" 2>/dev/null || true
+            launchctl bootstrap "gui/$uid" "$plist"
+            for _ in $(seq 30); do [ -s "$out_file" ] && break; sleep 0.2; done
+            launchctl bootout "gui/$uid/$label" 2>/dev/null || true
+            tr -d '\r\n' < "$out_file"
+          }
+
+          echo "=== Items 1, 2, 3: LaunchAgent kairosd denied -> Frames ON (no dialog) -> TCC grant -> auto-restart -> real frame ==="
+          e2e="$RUNNER_TEMP/e2e-frames"
+          rm -rf "$e2e"
+          mkdir -p "$e2e/bin" "$e2e/data"
+          daemon="$e2e/bin/kairosd"
+          cp target/debug/kairosd "$daemon"
+          codesign --force --sign "$cert_sha" --keychain "$kc" --identifier "dev.obayy.kairos.kairosd" --timestamp=none "$daemon"
+          codesign -d -r- "$daemon" 2>&1
+
+          # Build a listed-app fixture named "krita" (built into frames::APPS) with green content + real HID mouse moves.
+          cat > "$e2e/krita.swift" <<'SWIFT'
+          import AppKit
+          import CoreGraphics
+
+          final class GreenView: NSView {
+              override func draw(_ dirtyRect: NSRect) {
+                  NSColor(srgbRed: 0.08, green: 0.80, blue: 0.25, alpha: 1.0).setFill()
+                  dirtyRect.fill()
+              }
+          }
+
+          let app = NSApplication.shared
+          app.setActivationPolicy(.regular)
+          let win = NSWindow(
+              contentRect: NSRect(x: 100, y: 150, width: 520, height: 380),
+              styleMask: [.titled, .closable],
+              backing: .buffered,
+              defer: false
+          )
+          win.title = "Krita Test Canvas"
+          win.contentView = GreenView(frame: NSRect(x: 0, y: 0, width: 520, height: 380))
+          win.makeKeyAndOrderFront(nil)
+          app.activate(ignoringOtherApps: true)
+
+          Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { _ in
+              app.activate(ignoringOtherApps: true)
+              win.orderFrontRegardless()
+              let x = 220.0 + Double(Int.random(in: 0...40))
+              let y = 260.0 + Double(Int.random(in: 0...40))
+              if let ev = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: x, y: y), mouseButton: .left) {
+                  ev.post(tap: .cghidEventTap)
+              }
+          }
+          app.run()
+          SWIFT
+          swiftc "$e2e/krita.swift" -o "$e2e/krita" -framework AppKit -framework CoreGraphics
+          codesign --force --sign "$cert_sha" --keychain "$kc" --identifier "dev.obayy.kairos.testkrita" --timestamp=none "$e2e/krita"
+          grant_tcc kTCCServiceAccessibility "$e2e/krita" 1 "$e2e/krita"
+          grant_tcc kTCCServicePostEvent "$e2e/krita" 1 "$e2e/krita"
+
+          # Fake Kairos server returning Frames ON (built-in apps only, including krita).
+          cat > "$e2e/fake_server.py" <<'PY'
+          import json
+          from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+          class H(BaseHTTPRequestHandler):
+              def do_GET(self):
+                  if self.path == "/api/v1/frames":
+                      b = json.dumps({"on": True, "apps": [], "share": [], "want": []}).encode()
+                      self.send_response(200)
+                      self.send_header("Content-Type", "application/json")
+                      self.send_header("Content-Length", str(len(b)))
+                      self.end_headers()
+                      self.wfile.write(b)
+                  else:
+                      self.send_response(404)
+                      self.end_headers()
+              def do_POST(self):
+                  n = int(self.headers.get("Content-Length", "0"))
+                  if n:
+                      self.rfile.read(n)
+                  b = b'{"ok":true}'
+                  self.send_response(200)
+                  self.send_header("Content-Type", "application/json")
+                  self.send_header("Content-Length", str(len(b)))
+                  self.end_headers()
+                  self.wfile.write(b)
+              def log_message(self, *args):
+                  pass
+          ThreadingHTTPServer(("127.0.0.1", 8766), H).serve_forever()
+          PY
+          python3 "$e2e/fake_server.py" &
+          fake_srv=$!
+          printf '{"server":"http://127.0.0.1:8766","token":"kd_ci","username":"ada"}\n' > "$e2e/data/account.json"
+
+          # Start kairosd through LaunchAgent with the real production label dev.obayy.kairos.
+          plist="$e2e/dev.obayy.kairos.plist"
+          cat > "$plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>Label</key><string>dev.obayy.kairos</string>
+            <key>ProgramArguments</key><array><string>$daemon</string></array>
+            <key>EnvironmentVariables</key><dict>
+              <key>KAIROS_DIR</key><string>$e2e/data</string>
+            </dict>
+            <key>RunAtLoad</key><true/>
+            <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+            <key>ProcessType</key><string>Background</string>
+            <key>StandardOutPath</key><string>$e2e/data/kairosd.log</string>
+            <key>StandardErrorPath</key><string>$e2e/data/kairosd.log</string>
+          </dict>
+          </plist>
+          PLIST
+          launchctl bootout "gui/$uid/dev.obayy.kairos" 2>/dev/null || true
+          launchctl bootstrap "gui/$uid" "$plist"
+
+          for _ in $(seq 30); do
+            [ -s "$e2e/data/frames-page" ] && curl -sf http://127.0.0.1:24816/v1/status >/dev/null && break
+            sleep 0.5
+          done
+          pid1=$(cat "$e2e/data/kairosd.pid")
+          page_url=$(cat "$e2e/data/frames-page")
+          echo "kairosd started pid1=$pid1"
+          echo "before poll status: $(curl -sS http://127.0.0.1:24816/v1/status | jq -c '{focus, idle, frames_access}')"
+          echo "before poll state: $(curl -sS "${page_url}state")"
+
+          cleanup_e2e() {
+            launchctl bootout "gui/$uid/dev.obayy.kairos" 2>/dev/null || true
+            [ -n "${krita_pid:-}" ] && kill "$krita_pid" 2>/dev/null || true
+            [ -n "${fake_srv:-}" ] && kill "$fake_srv" 2>/dev/null || true
+            if [ -n "${orig_keychains:-}" ] && [ -n "${kc:-}" ] && [ -e "$kc" ]; then
+              security list-keychains -d user -s $orig_keychains 2>/dev/null || true
+              security delete-keychain "$kc" 2>/dev/null || true
+            fi
+          }
+          trap cleanup_e2e EXIT
+
+          # Launch krita from $e2e (outside any git repo) so it classifies as Class::Making.
+          (cd "$e2e" && exec "$e2e/krita") &
+          krita_pid=$!
+
+          # Wait for poll() (POLL_FIRST=20s) to turn Frames on.
+          for _ in $(seq 60); do
+            [ -f "$e2e/data/frames.json" ] && break
+            sleep 0.5
+          done
+          test -f "$e2e/data/frames.json"
+          sleep 3
+          status_denied=$(curl -sS http://127.0.0.1:24816/v1/status)
+          state_denied=$(curl -sS "${page_url}state")
+          echo "after Frames ON (denied) status: $(printf '%s' "$status_denied" | jq -c '{focus, idle, frames_access}')"
+          echo "after Frames ON (denied) state: $state_denied"
+          printf '%s' "$status_denied" | jq -e '.frames_access == "denied"' >/dev/null
+          printf '%s' "$state_denied" | jq -e '.on == true and .access == "denied"' >/dev/null
+          # Bad origin on POST request-access must be refused (403).
+          code_bad=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://evil.com' "${page_url}request-access")
+          echo "POST request-access bad origin HTTP=$code_bad"
+          test "$code_bad" = "403"
+          # Screenshot proves turning Frames on via poll() popped NO dialog (item 3).
+          screencapture -x "$OUT/e2e-frames-on-no-dialog.png" || true
+          test "$(cat "$e2e/data/kairosd.pid")" = "$pid1"
+          test ! -d "$e2e/data/frames"
+
+          # Now grant Screen Recording to kairosd in TCC.db (item 1) and watch kairosd auto-restart (item 2).
+          grant_tcc kTCCServiceScreenCapture "$daemon" 1 "$daemon"
+          pid2="$pid1"
+          for _ in $(seq 80); do
+            cur=$(cat "$e2e/data/kairosd.pid" 2>/dev/null || true)
+            if [ -n "$cur" ] && [ "$cur" != "$pid1" ] && kill -0 "$cur" 2>/dev/null; then
+              pid2="$cur"
+              break
+            fi
+            sleep 0.5
+          done
+          echo "after TCC grant: pid1=$pid1 pid2=$pid2"
+          test "$pid2" != "$pid1"
+
+          # Wait for pid2's API + frames page to come up, then wait for a real frame of krita (next 30s boundary).
+          for _ in $(seq 30); do
+            curl -sf http://127.0.0.1:24816/v1/status >/dev/null && break
+            sleep 0.5
+          done
+          page_url2=$(cat "$e2e/data/frames-page")
+          status_ok=$(curl -sS http://127.0.0.1:24816/v1/status)
+          state_ok=$(curl -sS "${page_url2}state")
+          echo "after auto-restart status: $(printf '%s' "$status_ok" | jq -c '{focus, idle, frames_access}')"
+          echo "after auto-restart state: $state_ok"
+          printf '%s' "$status_ok" | jq -e '.frames_access == null' >/dev/null
+          printf '%s' "$state_ok" | jq -e '.on == true and .access == "allowed"' >/dev/null
+          test ! -e "$e2e/data/frames-restarted"
+
+          jpg=""
+          for _ in $(seq 90); do
+            jpg=$(find "$e2e/data/frames" -name '*.jpg' 2>/dev/null | head -1 || true)
+            [ -n "$jpg" ] && break
+            sleep 0.5
+          done
+          echo "captured frame file: ${jpg:-NONE}"
+          test -n "$jpg"
+          cp "$jpg" "$OUT/launchd-krita-frame.jpg"
+          # Confirm no restart loop before stopping: pid is still pid2.
+          test "$(cat "$e2e/data/kairosd.pid")" = "$pid2"
+          # Boot out so SIGTERM flushes Recorder's buffered frame and present events to events-*.jsonl.
+          launchctl bootout "gui/$uid/dev.obayy.kairos" 2>/dev/null || true
+          for _ in $(seq 20); do kill -0 "$pid2" 2>/dev/null || break; sleep 0.2; done
+          kill "$krita_pid" "$fake_srv" 2>/dev/null || true
+          wait "$krita_pid" "$fake_srv" 2>/dev/null || true
+          krita_pid=""
+          fake_srv=""
+          cat "$e2e/data/kairosd.log"
+          cat "$e2e/data"/events-*.jsonl
+          grep -q '"kind":"frame"' "$e2e/data"/events-*.jsonl
+          grep '"kind":"frame"' "$e2e/data"/events-*.jsonl | grep -q '"app":"krita"'
+          starts=$(grep -c '"kind":"start"' "$e2e/data"/events-*.jsonl)
+          echo "start events count=$starts (expect 2: pid1 + pid2)"
+          test "$starts" = "2"
+
+          echo "=== Item 5: second build with same cert+id survives vs ad-hoc loses grant ==="
+          sig="$RUNNER_TEMP/sig-test"
+          rm -rf "$sig"
+          mkdir -p "$sig"
+          cp target/debug/kairosd "$sig/kairosd-v1"
+          sed -i '' 's/"kairosd {}"/"kairosd-v2 {}"/' crates/agent/src/main.rs
+          cargo build -p kairos-agent --locked
+          cp target/debug/kairosd "$sig/kairosd-v2"
+          git checkout crates/agent/src/main.rs
+          cp "$sig/kairosd-v1" target/debug/kairosd
+
+          # 5a. Self-made cert, same identifier.
+          cp "$sig/kairosd-v1" "$sig/kairosd-cert"
+          codesign --force --sign "$cert_sha" --keychain "$kc" --identifier "dev.obayy.kairos.sigtest" --timestamp=none "$sig/kairosd-cert"
+          cd1=$(codesign -dvvv "$sig/kairosd-cert" 2>&1 | sed -n 's/^CDHash=//p')
+          req1=$(codesign -d -r- "$sig/kairosd-cert" 2>&1 | sed -n 's/^#* *designated => //p')
+          grant_tcc kTCCServiceScreenCapture "$sig/kairosd-cert" 1 "$sig/kairosd-cert"
+          res_cert_v1=$(run_preflight_under_launchd dev.obayy.kairos.sig1 "$sig/kairosd-cert" "$sig/rc1")
+          cp "$sig/kairosd-v2" "$sig/kairosd-cert"
+          codesign --force --sign "$cert_sha" --keychain "$kc" --identifier "dev.obayy.kairos.sigtest" --timestamp=none "$sig/kairosd-cert"
+          cd2=$(codesign -dvvv "$sig/kairosd-cert" 2>&1 | sed -n 's/^CDHash=//p')
+          req2=$(codesign -d -r- "$sig/kairosd-cert" 2>&1 | sed -n 's/^#* *designated => //p')
+          res_cert_v2=$(run_preflight_under_launchd dev.obayy.kairos.sig2 "$sig/kairosd-cert" "$sig/rc2")
+          echo "cert-signed: cd1=$cd1 cd2=$cd2 req_same=$([ "$req1" = "$req2" ] && echo yes || echo no) preflight_v1=$res_cert_v1 preflight_v2=$res_cert_v2"
+          test "$cd1" != "$cd2"
+          test "$req1" = "$req2"
+          test "$res_cert_v1" = "allowed"
+          test "$res_cert_v2" = "allowed"
+
+          # 5b. Ad-hoc signed, same identifier.
+          cp "$sig/kairosd-v1" "$sig/kairosd-adhoc"
+          codesign --force --sign - --identifier "dev.obayy.kairos.adhoctest" "$sig/kairosd-adhoc"
+          acd1=$(codesign -dvvv "$sig/kairosd-adhoc" 2>&1 | sed -n 's/^CDHash=//p')
+          areq1=$(codesign -d -r- "$sig/kairosd-adhoc" 2>&1 | sed -n 's/^#* *designated => //p')
+          grant_tcc kTCCServiceScreenCapture "$sig/kairosd-adhoc" 1 "$sig/kairosd-adhoc"
+          res_adhoc_v1=$(run_preflight_under_launchd dev.obayy.kairos.adhoc1 "$sig/kairosd-adhoc" "$sig/arc1")
+          cp "$sig/kairosd-v2" "$sig/kairosd-adhoc"
+          codesign --force --sign - --identifier "dev.obayy.kairos.adhoctest" "$sig/kairosd-adhoc"
+          acd2=$(codesign -dvvv "$sig/kairosd-adhoc" 2>&1 | sed -n 's/^CDHash=//p')
+          areq2=$(codesign -d -r- "$sig/kairosd-adhoc" 2>&1 | sed -n 's/^#* *designated => //p')
+          res_adhoc_v2=$(run_preflight_under_launchd dev.obayy.kairos.adhoc2 "$sig/kairosd-adhoc" "$sig/arc2")
+          echo "adhoc-signed: cd1=$acd1 cd2=$acd2 req1=[$areq1] req2=[$areq2] preflight_v1=$res_adhoc_v1 preflight_v2=$res_adhoc_v2"
+          test "$acd1" != "$acd2"
+          test "$areq1" != "$areq2"
+          test "$res_adhoc_v1" = "allowed"
+          test "$res_adhoc_v2" = "denied"
+
+          # Restore keychains cleanly (keep sign_dir cert for item 4 step below or remove at end).
+          security list-keychains -d user -s $orig_keychains
+          security delete-keychain "$kc"
       - name: kairosd records focus and presence
         if: ${{ !cancelled() }}
         timeout-minutes: 2
@@ -155,6 +584,200 @@ jobs:
           grep -q "Signed in as ada on http://127.0.0.1:8765" "$RUNNER_TEMP/login.out"
           grep -q kd_mac "$KAIROS_DIR/account.json"
           grep "/me?connected=1" "$RUNNER_TEMP/fake.log" | grep -q Safari
+      - name: TCC attribution experiments for item 4 (in-app LaunchAgent, spawned helper, AssociatedBundleIdentifiers)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 4
+        env:
+          OUT: ${{ runner.temp }}/frames-out
+        run: |
+          set -eu
+          mkdir -p "$OUT"
+          uid=$(id -u)
+          TCC_DB="/Library/Application Support/com.apple.TCC/TCC.db"
+          exp="$RUNNER_TEMP/tcc-exp"
+          rm -rf "$exp"
+          mkdir -p "$exp"
+
+          cat > "$exp/cert.cnf" <<'CNF'
+          [req]
+          distinguished_name = dn
+          x509_extensions = v3_codesign
+          prompt = no
+          [dn]
+          CN = Kairos CI Exp4 Signer
+          [v3_codesign]
+          basicConstraints = critical, CA:false
+          keyUsage = critical, digitalSignature
+          extendedKeyUsage = critical, codeSigning
+          CNF
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 \
+            -keyout "$exp/key.pem" -out "$exp/cert.pem" -config "$exp/cert.cnf" 2>/dev/null
+          cert_sha=$(openssl x509 -in "$exp/cert.pem" -noout -fingerprint -sha1 | sed 's/.*=//;s/://g')
+          openssl pkcs12 -export -legacy -inkey "$exp/key.pem" -in "$exp/cert.pem" \
+            -out "$exp/sign.p12" -passout "pass:exp-p12" 2>/dev/null || \
+            openssl pkcs12 -export -inkey "$exp/key.pem" -in "$exp/cert.pem" \
+            -out "$exp/sign.p12" -passout "pass:exp-p12"
+          kc="$exp/exp.keychain-db"
+          security create-keychain -p "exp-kc" "$kc"
+          security set-keychain-settings -lut 1800 "$kc"
+          security unlock-keychain -p "exp-kc" "$kc"
+          security import "$exp/sign.p12" -k "$kc" -P "exp-p12" -T /usr/bin/codesign >/dev/null
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "exp-kc" "$kc" >/dev/null
+          orig_kc=$(security list-keychains -d user | tr -d '"')
+          security list-keychains -d user -s "$kc" $orig_kc
+
+          grant_tcc() {
+            local service="$1" client="$2" client_type="$3" target="$4"
+            local req blob
+            req=$(codesign -d -r- "$target" 2>&1 | sed -n 's/^#* *designated => //p')
+            blob="$exp/csreq.bin"
+            rm -f "$blob"
+            csreq -r="$req" -b "$blob"
+            sudo python3 - "$TCC_DB" "$service" "$client" "$client_type" "$blob" <<'PY'
+          import sqlite3, sys, time
+          db_path, service, client, ctype, blob_path = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5]
+          with open(blob_path, "rb") as f:
+              csreq = f.read()
+          conn = sqlite3.connect(db_path)
+          cols = [r[1] for r in conn.execute("PRAGMA table_info(access)").fetchall()]
+          vals = {
+              "service": service, "client": client, "client_type": ctype,
+              "auth_value": 2, "auth_reason": 4, "auth_version": 1, "csreq": csreq,
+              "policy_id": None, "indirect_object_identifier_type": None,
+              "indirect_object_identifier": "UNUSED", "indirect_object_code_identity": None,
+              "flags": 0, "last_modified": int(time.time()),
+          }
+          use = [c for c in cols if c in vals]
+          conn.execute(f"INSERT OR REPLACE INTO access ({','.join(use)}) VALUES ({','.join('?' for _ in use)})", [vals[c] for c in use])
+          conn.commit()
+          conn.close()
+          PY
+          }
+
+          cat > "$exp/probe.swift" <<'SWIFT'
+          import CoreGraphics
+          import Foundation
+
+          let args = CommandLine.arguments
+          if args.count >= 4 && args[1] == "spawn" {
+              let p = Process()
+              p.executableURL = URL(fileURLWithPath: args[2])
+              p.arguments = ["check", args[3]]
+              try! p.run()
+              p.waitUntilExit()
+              exit(0)
+          }
+          if args.count >= 4 && args[1] == "open" {
+              let p = Process()
+              p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+              p.arguments = ["-n", "-W", args[2], "--args", "check", args[3]]
+              try! p.run()
+              p.waitUntilExit()
+              exit(0)
+          }
+          let pre = CGPreflightScreenCaptureAccess()
+          let line = "exe=\(args[0]) bundle=\(Bundle.main.bundleIdentifier ?? "nil") preflight=\(pre)\n"
+          if args.count >= 3 {
+              try? line.write(toFile: args[2], atomically: true, encoding: .utf8)
+          }
+          print(line, terminator: "")
+          SWIFT
+          swiftc "$exp/probe.swift" -o "$exp/probe-bin" -framework CoreGraphics -framework Foundation
+
+          make_app() {
+            local dir="$1" id="$2" exe_name="$3" extra_exe="${4:-}"
+            mkdir -p "$dir/Contents/MacOS"
+            cp "$exp/probe-bin" "$dir/Contents/MacOS/$exe_name"
+            if [ -n "$extra_exe" ]; then cp "$exp/probe-bin" "$dir/Contents/MacOS/$extra_exe"; fi
+            cat > "$dir/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleIdentifier</key><string>$id</string>
+            <key>CFBundleName</key><string>Kairos</string>
+            <key>CFBundleDisplayName</key><string>Kairos</string>
+            <key>CFBundleExecutable</key><string>$exe_name</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>LSMinimumSystemVersion</key><string>12.0</string>
+          </dict>
+          </plist>
+          PLIST
+            if [ -n "$extra_exe" ]; then
+              codesign --force --sign "$cert_sha" --keychain "$kc" --identifier "${id}.${extra_exe}" --timestamp=none "$dir/Contents/MacOS/$extra_exe"
+            fi
+            codesign --force --sign "$cert_sha" --keychain "$kc" --identifier "$id" --timestamp=none "$dir"
+          }
+
+          run_agent() {
+            local label="$1" out="$2" assoc="$3"
+            shift 3
+            rm -f "$out"
+            local plist="$exp/$label.plist"
+            {
+              echo '<?xml version="1.0" encoding="UTF-8"?>'
+              echo '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
+              echo '<plist version="1.0"><dict>'
+              echo "  <key>Label</key><string>$label</string>"
+              if [ -n "$assoc" ]; then
+                echo "  <key>AssociatedBundleIdentifiers</key><string>$assoc</string>"
+              fi
+              echo '  <key>ProgramArguments</key><array>'
+              for a in "$@"; do echo "    <string>$a</string>"; done
+              echo '  </array>'
+              echo '  <key>RunAtLoad</key><true/>'
+              echo '  <key>ProcessType</key><string>Background</string>'
+              echo '</dict></plist>'
+            } > "$plist"
+            launchctl bootout "gui/$uid/$label" 2>/dev/null || true
+            launchctl bootstrap "gui/$uid" "$plist"
+            for _ in $(seq 40); do [ -s "$out" ] && break; sleep 0.2; done
+            launchctl bootout "gui/$uid/$label" 2>/dev/null || true
+            cat "$out" 2>/dev/null || echo "(no output)"
+          }
+
+          # 4A: kairosd inside Kairos.app/Contents/MacOS/kairosd, grant ONLY to app bundle ID (type=0).
+          app4a="$exp/Kairos.app"
+          make_app "$app4a" "dev.obayy.kairos.app4a" "kairos-app" "kairosd"
+          grant_tcc kTCCServiceScreenCapture "dev.obayy.kairos.app4a" 0 "$app4a"
+          echo "4A (in-app kairosd, grant ONLY on app bundle ID dev.obayy.kairos.app4a):"
+          run_agent dev.obayy.kairos.exp4a "$exp/4a.out" "" "$app4a/Contents/MacOS/kairosd" check "$exp/4a.out"
+
+          # 4B-1: bare LaunchAgent spawns helper inside KairosHelper.app, grant ONLY on helper bundle ID.
+          cp "$exp/probe-bin" "$exp/kairosd-parent4b"
+          codesign --force --sign "$cert_sha" --keychain "$kc" --identifier "dev.obayy.kairos.parent4b" --timestamp=none "$exp/kairosd-parent4b"
+          app4b="$exp/KairosHelper.app"
+          make_app "$app4b" "dev.obayy.kairos.helper4b" "kairos-helper"
+          grant_tcc kTCCServiceScreenCapture "dev.obayy.kairos.helper4b" 0 "$app4b"
+          echo "4B-spawn-helper-granted (bare LaunchAgent -> Process() -> KairosHelper.app, grant ONLY on helper bundle):"
+          run_agent dev.obayy.kairos.exp4b1 "$exp/4b1.out" "" "$exp/kairosd-parent4b" spawn "$app4b/Contents/MacOS/kairos-helper" "$exp/4b1.out"
+
+          # 4B-2: bare LaunchAgent launches KairosHelper.app via LaunchServices (`open -n -W`), grant ONLY on helper bundle ID.
+          echo "4B-open-helper-granted (bare LaunchAgent -> open -n -W KairosHelper.app, grant ONLY on helper bundle):"
+          run_agent dev.obayy.kairos.exp4b2 "$exp/4b2.out" "" "$exp/kairosd-parent4b" open "$app4b" "$exp/4b2.out"
+
+          # 4B-3: bare LaunchAgent spawns ungranted KairosHelper3.app, grant ONLY on bare parent path!
+          app4b3="$exp/KairosHelper3.app"
+          make_app "$app4b3" "dev.obayy.kairos.helper4b3" "kairos-helper3"
+          grant_tcc kTCCServiceScreenCapture "$exp/kairosd-parent4b" 1 "$exp/kairosd-parent4b"
+          echo "4B-spawn-parent-granted (bare LaunchAgent -> Process() -> KairosHelper3.app, grant ONLY on parent path):"
+          run_agent dev.obayy.kairos.exp4b3 "$exp/4b3.out" "" "$exp/kairosd-parent4b" spawn "$app4b3/Contents/MacOS/kairos-helper3" "$exp/4b3.out"
+
+          # 4C: bare LaunchAgent with AssociatedBundleIdentifiers pointing to granted dev.obayy.kairos.app4a.
+          cp "$exp/probe-bin" "$exp/kairosd-assoc4c"
+          codesign --force --sign "$cert_sha" --keychain "$kc" --identifier "dev.obayy.kairos.assoc4c" --timestamp=none "$exp/kairosd-assoc4c"
+          echo "4C (bare LaunchAgent with AssociatedBundleIdentifiers=dev.obayy.kairos.app4a, grant ONLY on app4a):"
+          run_agent dev.obayy.kairos.exp4c "$exp/4c.out" "dev.obayy.kairos.app4a" "$exp/kairosd-assoc4c" check "$exp/4c.out"
+
+          security list-keychains -d user -s $orig_kc
+          security delete-keychain "$kc"
+      - name: frames and permission artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-frames-artifacts
+          path: ${{ runner.temp }}/frames-out
+          if-no-files-found: ignore
       - name: screen when the browser check failed
         if: failure()
         uses: actions/upload-artifact@v4

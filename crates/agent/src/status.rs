@@ -46,9 +46,9 @@ pub struct Status {
     /// The tray offers the frames page while frames are on.
     #[serde(skip)]
     pub frames: bool,
-    /// True on GNOME when the running extension predates frames capture; logging out and in once loads the update.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub frames_needs_relogin: bool,
+    /// Why frames can't take pictures right now (a permission, an old extension or an old system).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frames_access: Option<crate::platform::CaptureAccess>,
     /// From when to when Kairos was off, while the tray says so.
     #[serde(skip)]
     pub was_off: Option<(f64, f64)>,

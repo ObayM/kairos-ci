@@ -40,6 +40,7 @@ pub struct Page {
     hosts: [String; 2],
     origins: [String; 2],
     msgs: Sender<Msg>,
+    request_access: fn() -> crate::platform::CaptureAccess,
 }
 
 static URL: Mutex<Option<String>> = Mutex::new(None);
@@ -68,6 +69,7 @@ impl Page {
             hosts: [format!("127.0.0.1:{port}"), format!("localhost:{port}")],
             origins: [format!("http://127.0.0.1:{port}"), format!("http://localhost:{port}")],
             msgs,
+            request_access: crate::platform::request_capture_access,
         })
     }
 }
@@ -165,7 +167,9 @@ pub fn answer(p: &Page, method: &str, path: &str, host: Option<&str>, origin: Op
             None => Answer::error(404, "not found"),
         },
         ("GET", "days") => Answer::json(200, &days(&p.dir)),
-        ("GET", "skipped") => Answer::json(200, &json!({ "file": super::skipped(now()), "needs_relogin": crate::platform::frames_needs_relogin() })),
+        ("GET", "skipped") => Answer::json(200, &json!({ "file": super::skipped(now()) })),
+        ("GET", "state") => Answer::json(200, &json!({ "on": super::on(), "access": crate::platform::capture_access() })),
+        ("POST", "request-access") => Answer::json(200, &json!({ "access": (p.request_access)() })),
         ("GET", r) if r.starts_with("day/") => match valid_day(&r[4..]) {
             Some(d) => Answer::json(200, &day(&p.dir, d)),
             None => Answer::error(404, "no such day"),
@@ -179,7 +183,7 @@ pub fn answer(p: &Page, method: &str, path: &str, host: Option<&str>, origin: Op
             Ok(put) => put_in(p, put),
             Err(e) => Answer::error(400, &format!("invalid body: {e}")),
         },
-        (_, "" | "page.js" | "page.css" | "drip.js" | "days" | "skipped" | "delete" | "project") => Answer::error(405, "method not allowed"),
+        (_, "" | "page.js" | "page.css" | "drip.js" | "days" | "skipped" | "state" | "request-access" | "delete" | "project") => Answer::error(405, "method not allowed"),
         _ => Answer::error(404, "not found"),
     }
 }
@@ -418,7 +422,14 @@ mod tests {
 
     fn page(dir: &Path) -> (Page, std::sync::mpsc::Receiver<Msg>) {
         let (tx, rx) = std::sync::mpsc::channel();
-        let p = Page { dir: dir.to_path_buf(), key: "k".repeat(32), hosts: ["127.0.0.1:9".into(), "localhost:9".into()], origins: ["http://127.0.0.1:9".into(), "http://localhost:9".into()], msgs: tx };
+        let p = Page {
+            dir: dir.to_path_buf(),
+            key: "k".repeat(32),
+            hosts: ["127.0.0.1:9".into(), "localhost:9".into()],
+            origins: ["http://127.0.0.1:9".into(), "http://localhost:9".into()],
+            msgs: tx,
+            request_access: || crate::platform::CaptureAccess::Denied,
+        };
         (p, rx)
     }
 
@@ -658,6 +669,30 @@ mod tests {
         assert_eq!(frames.len(), 1, "the deleted one is gone");
         assert_eq!(frames[0]["project"], "ada/ship");
         assert!(!day_dir(&dir, ts).exists(), "nothing went to the day of its time");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn state_reports_whether_frames_are_on_and_capture_access() {
+        let _g = crate::frames::tests::SHARED.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("kairos-page-state-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let (p, _rx) = page(&dir);
+        crate::frames::set(&dir, None);
+        let off = json_of(&get(&p, "state"));
+        assert_eq!(off["on"], json!(false));
+        assert!(off["access"].is_string());
+        crate::frames::set(&dir, Some(crate::frames::Settings::default()));
+        let on = json_of(&get(&p, "state"));
+        assert_eq!(on["on"], json!(true));
+        assert_eq!(get(&p, "request-access").status, 405);
+        assert_eq!(answer(&p, "POST", &format!("/frames/{}/request-access", "k".repeat(32)), Some("127.0.0.1:9"), Some("https://evil.com"), b"").status, 403);
+        assert_eq!(answer(&p, "POST", "/frames/nope/request-access", Some("127.0.0.1:9"), Some("http://127.0.0.1:9"), b"").status, 404);
+        let req = post(&p, "request-access", "");
+        assert_eq!(req.status, 200);
+        assert_eq!(json_of(&req), json!({ "access": "denied" }));
+        crate::frames::set(&dir, None);
         fs::remove_dir_all(&dir).unwrap();
     }
 }

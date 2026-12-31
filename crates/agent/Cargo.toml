@@ -67,12 +67,12 @@ libc = "=0.2.190"
 objc2 = "=0.6.5"
 objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSApplication", "NSEvent", "NSResponder", "NSRunningApplication", "NSScreen", "NSWindow"] }
 objc2-core-foundation = { version = "=0.3.2", default-features = false, features = [
-    "std", "CFArray", "CFBundle", "CFDictionary", "CFNumber", "CFString", "CFURL",
+    "std", "CFArray", "CFBundle", "CFCGTypes", "CFData", "CFDictionary", "CFNumber", "CFString", "CFURL",
 ] }
 objc2-core-graphics = { version = "=0.3.2", default-features = false, features = [
-    "std", "CGEventSource", "CGEventTypes", "CGWindow",
+    "std", "CGBitmapContext", "CGColorSpace", "CGContext", "CGDataProvider", "CGEvent", "CGEventSource", "CGEventTypes", "CGImage", "CGWindow",
 ] }
-objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "block2", "NSDate", "NSNotification", "NSOperation", "NSString", "NSTimer"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "block2", "NSArray", "NSDate", "NSError", "NSNotification", "NSOperation", "NSString", "NSTimer"] }
 
 [dev-dependencies]
 chrono-tz = "=0.10.4"

@@ -662,6 +662,10 @@ export component App inherits Window {
     in property <int> frames-shared;
     in property <string> frames-empty;
     in property <string> frames-skipped;
+    in property <string> frames-blocked;
+    in property <string> frames-blocked-note;
+    in property <string> frames-allow-text;
+    callback frames-allow();
     in property <string> frames-trouble;
     in property <bool> frames-busy;
     in property <[FrameCell]> frame-cells;
@@ -991,7 +995,12 @@ export component App inherits Window {
                         Rectangle { height: 14px; }
                         if root.frames-skipped != "": Text { text: root.frames-skipped; color: Look.soft; font-size: 14px; wrap: word-wrap; }
                         if root.frames-skipped != "": Rectangle { height: 14px; }
-                        if root.frames-empty != "": Text { text: root.frames-empty; color: Look.soft; font-size: 16px; wrap: word-wrap; }
+                        if root.frames-blocked != "": Setting {
+                            name: root.frames-blocked; note: root.frames-blocked-note;
+                            if root.frames-allow-text != "": Chip { text: root.frames-allow-text; clicked => { root.frames-allow(); } }
+                        }
+                        if root.frames-blocked != "": Rectangle { height: 14px; }
+                        if root.frames-empty != "" && root.frames-blocked == "": Text { text: root.frames-empty; color: Look.soft; font-size: 16px; wrap: word-wrap; }
                         if root.frames-empty == "": Rectangle {
                             height: root.frames-height;
                             for r in root.frame-runs: Rectangle {
