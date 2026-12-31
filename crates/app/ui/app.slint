@@ -975,7 +975,7 @@ export component App inherits Window {
                             HorizontalLayout {
                                 min-height: 238px; spacing: 10px; horizontal-stretch: 1;
                                 for c in root.columns: VerticalLayout {
-                                    alignment: end; preferred-width: 0px; horizontal-stretch: 1; spacing: 2px;
+                                    alignment: end; min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; spacing: 2px;
                                     for cell in c.cells: Rectangle { height: 9px; background: cell; }
                                     if c.cells.length == 0: Rectangle { height: 2px; background: #cfcde0; }
                                     Text { height: 24px; text: c.label; horizontal-alignment: center; vertical-alignment: bottom; font-size: 13px; font-weight: c.now ? 600 : 400; color: c.now ? Look.ink : Look.soft; }
