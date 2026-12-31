@@ -19,7 +19,7 @@
           <input type="hidden" name="csrf" value="{{ base.csrf }}">
           <button class="btn px">Connect</button>
         </form>
-        <p class="muted">Only connect a computer you're sitting at. Kairos sends times, counts, project names and which project files you worked on. It never sends your code, prompts, window titles or URLs.</p>
+        <p class="muted">Only connect a computer you're sitting at. Kairos sends times, counts, project names and which project files you worked on. It never sends your code, prompts, window titles or the sites you visit. <a href="/privacy">Privacy</a></p>
       {% else %}
         <h1>That code doesn't work anymore</h1>
         <p>It was already used or it's too old. Run <code>kairos login</code> again to get a new one.</p>

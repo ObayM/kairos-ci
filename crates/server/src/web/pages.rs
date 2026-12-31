@@ -287,6 +287,19 @@ pub async fn landing(State(st): State<St>, ctx: Ctx) -> Res<Response> {
     render(&Landing { base: Base::new(&st, &ctx, "Kairos") })
 }
 
+const PRIVACY_DATE: &str = "January 2, 2027";
+
+#[derive(Template)]
+#[template(path = "privacy.html")]
+struct Privacy {
+    base: Base,
+    date: &'static str,
+}
+
+pub async fn privacy(State(st): State<St>, ctx: Ctx) -> Res<Response> {
+    render(&Privacy { base: Base::new(&st, &ctx, "Privacy"), date: PRIVACY_DATE })
+}
+
 pub struct DeviceCard {
     pub id: i64,
     pub name: String,

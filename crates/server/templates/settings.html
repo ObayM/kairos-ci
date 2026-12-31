@@ -226,8 +226,8 @@ api_key = {{ k }}</pre>
           <button class="btn light px">Save apps</button>
         </form>
         {% if frames_storage && !f.projects.is_empty() %}
-          <h4>Share with programs and anyone who has the link</h4>
-          <p class="muted small">A shared project's frames are uploaded, so reviewers can see how you made it. If you stop, what's already uploaded stays.</p>
+          <h4>Share with programs and anyone with the link</h4>
+          <p class="muted small">Shared projects upload their frames so reviewers and anyone with the link can watch. If you stop sharing, frames already uploaded stay.</p>
           <ul class="list">
             {% for (p, n) in f.projects %}
               <li>

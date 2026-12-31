@@ -518,10 +518,14 @@ async fn stats(
     Ok(Json(&*st.public_stats.get(key, work).await?).into_response())
 }
 
+/// Every parameter `stats_body` reads.
+const STATS_PARAMS: [&str; 9] =
+    ["start_date", "end_date", "filter_by_project", "features", "limit", "no_ai_coding", "test_param", "total_seconds", "filter_by_category"];
+
 /// Everything the public answer depends on besides the time itself, so hiding or merging a project shows at once.
 async fn public_key(st: &St, t: &Target, p: &P, hidden: &HashSet<String>) -> Res<String> {
     let u = &t.user;
-    let asked: BTreeMap<&String, &String> = p.0.iter().filter(|(k, _)| k.as_str() != "api_key").collect();
+    let asked: BTreeMap<&String, &String> = p.0.iter().filter(|(k, _)| STATS_PARAMS.contains(&k.as_str())).collect();
     let hidden: BTreeSet<&String> = hidden.iter().collect();
     let merged: BTreeMap<String, String> = aliases::map(&st.pool.get().await?, u.id).await?.into_iter().collect();
     Ok(hash(&json!([u.id, u.username, u.display_name, u.timezone, t.trust, asked, hidden, merged]).to_string()))

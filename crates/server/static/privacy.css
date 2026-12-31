@@ -1,0 +1,10 @@
+.privacy { background: #fff; }
+article { max-width: 720px; margin: 0 auto; padding: clamp(44px, 6vw, 80px) 20px clamp(64px, 8vw, 110px); font-size: 18px; line-height: 1.65; }
+article h1 { font: 700 clamp(36px, 5vw, 48px)/1.1 var(--head); letter-spacing: -.02em; }
+article h2 { font: 700 26px/1.25 var(--head); letter-spacing: -.01em; margin-top: 44px; }
+article p { margin-top: 16px; }
+article h2 + p { margin-top: 10px; }
+article .date { margin-top: 10px; color: var(--soft); }
+article a { color: var(--dusk); }
+article code { font: 500 .9em var(--mono); background: var(--tint); padding: 2px 6px; }
+.privacy .base-row { padding-block: 10px; }
