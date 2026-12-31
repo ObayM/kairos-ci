@@ -25,8 +25,8 @@ impl Report {
         let day = self.day.parse::<NaiveDate>().ok().filter(|d| d.to_string() == self.day && (0..=30).contains(&(today - *d).num_days()))
             .ok_or("Choose today or a day in the past 30 days (YYYY-MM-DD).")?;
         if let Some(note) = &self.note {
-            if note.chars().count() > 1000 {
-                return Err("Shorten your note to 1,000 characters or fewer.");
+            if note.chars().count() > 2000 {
+                return Err("Shorten your note to 2,000 characters or fewer.");
             }
             if note.chars().any(|c| c.is_control() && c != '\n') {
                 return Err("Keep tabs and control characters out of your note.");
