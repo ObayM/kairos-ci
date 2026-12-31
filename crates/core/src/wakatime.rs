@@ -479,6 +479,14 @@ pub fn points(path: &Path) -> Result<Points> {
     })
 }
 
+/// The host a config that isn't Kairos's sends to, None when it sends nowhere.
+pub fn sends_to(path: &Path) -> Option<String> {
+    match points(path).ok()? {
+        Points::Elsewhere(url) if !emptied(path) => authority(normalize(url.as_deref().unwrap_or(DEFAULT_API_URL))).map(String::from),
+        _ => None,
+    }
+}
+
 /// Neither `api_url` nor `api_key` (or no file), which [`repoint`] leaves alone.
 pub fn emptied(path: &Path) -> bool {
     read(path).is_ok_and(|t| {
