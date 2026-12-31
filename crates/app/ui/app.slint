@@ -196,6 +196,7 @@ component Chip inherits Rectangle {
     in property <color> ring: Look.field;
     in property <bool> enabled: true;
     in property <string> label: root.text;
+    in property <length> inset: 14px;
     callback clicked;
     accessible-role: button;
     accessible-label: root.label;
@@ -205,7 +206,7 @@ component Chip inherits Rectangle {
     background: touch.has-hover && root.enabled ? root.fill.darker(6%) : root.fill;
     height: 36px;
     HorizontalLayout {
-        padding-left: 14px; padding-right: 14px; alignment: center;
+        padding-left: root.inset; padding-right: root.inset; alignment: center;
         Text { text: root.text; font-weight: 600; font-size: 14px; color: root.text-color; opacity: root.enabled ? 1 : 0.5; vertical-alignment: center; }
     }
     if keys.has-focus: Rectangle { x: 2px; y: 2px; width: parent.width - 4px; height: parent.height - 4px; border-width: 2px; border-color: root.ring; }
@@ -490,17 +491,19 @@ component Choice inherits Rectangle {
 component Field inherits Rectangle {
     in property <string> hint;
     in-out property <string> text <=> input.text;
+    in property <bool> enabled: true;
+    in property <color> ring: white;
     callback accepted;
     forward-focus: input;
     height: 40px;
     background: white;
-    if input.has-focus: Rectangle { x: -4px; y: -4px; width: parent.width + 8px; height: parent.height + 8px; border-width: 2px; border-color: white; }
+    if input.has-focus: Rectangle { x: -4px; y: -4px; width: parent.width + 8px; height: parent.height + 8px; border-width: 2px; border-color: root.ring; }
     Rectangle {
         x: 14px; width: parent.width - 28px; clip: true;
         if input.text == "": Text { x: 0; text: root.hint; color: Look.soft; font-size: 15px; }
         input := TextInput {
             width: 100%; height: 100%;
-            accessible-label: root.hint;
+            accessible-label: root.hint; enabled: root.enabled;
             single-line: true; vertical-alignment: center; font-size: 15px; color: Look.ink;
             selection-background-color: Look.field; selection-foreground-color: white;
             accepted => { root.accepted(); }
@@ -599,6 +602,122 @@ component Viewer inherits Rectangle {
     }
 }
 
+component OptionChip inherits Chip {
+    in property <bool> selected;
+    fill: root.selected ? Look.field : white;
+    text-color: root.selected ? white : Look.ink;
+    ring: root.selected ? white : Look.field;
+    accessible-checkable: true;
+    accessible-checked: root.selected;
+}
+
+component Question inherits Text {
+    height: 30px; font-weight: 600; font-size: 16px; color: Look.ink;
+}
+
+component Missing inherits VerticalLayout {
+    in property <[Fact]> facts;
+    in property <[Fact]> days;
+    in property <string> trouble;
+    in property <string> copy-label;
+    in property <bool> sending;
+    callback submit(string, string, string, bool);
+    callback back;
+    private property <[string]> kinds: ["missing", "too_much", "project", "other"];
+    private property <[string]> labels: ["Time is missing", "Too much time", "Wrong project", "Something else"];
+    private property <int> kind;
+    private property <int> day;
+    private property <string> older;
+    private property <string> note;
+    private property <bool> narrow: root.width < 620px;
+    private property <length> gutter: root.narrow ? 22px : 40px;
+    private property <bool> ready: root.facts.length > 0 && !root.sending;
+
+    function answer(copy: bool) {
+        root.submit(root.kinds[root.kind], root.day == 5 ? root.older : root.days[root.day].value, root.note, copy);
+    }
+
+    scroller := ScrollView {
+        vertical-stretch: 1; content-width: self.visible-width;
+        VerticalLayout {
+            alignment: start; padding-left: root.gutter; padding-right: root.gutter; padding-top: 18px; padding-bottom: 6px;
+            HorizontalLayout {
+                alignment: start;
+                Chip { text: "← Settings"; fill: Look.paper; inset: 0px; text-color: Look.soft; enabled: !root.sending; clicked => { root.back(); } }
+            }
+            Rectangle { height: 9px; }
+            Question { text: "What looks wrong?"; }
+            VerticalLayout {
+                spacing: 6px;
+                for row in (root.narrow ? 2 : 1): HorizontalLayout {
+                    alignment: start; spacing: 8px;
+                    for col in (root.narrow ? 2 : 4): OptionChip {
+                        property <int> index: row * 2 + col;
+                        text: root.labels[self.index]; selected: root.kind == self.index; enabled: !root.sending;
+                        clicked => { root.kind = self.index; }
+                    }
+                }
+            }
+            Rectangle { height: 16px; }
+            Question { text: "Which day?"; }
+            HorizontalLayout {
+                alignment: start; spacing: 8px;
+                for d[i] in root.days: OptionChip {
+                    text: d.name; inset: root.narrow ? 9px : 14px;
+                    selected: root.day == i; enabled: !root.sending; clicked => { root.day = i; }
+                }
+                OptionChip { text: "Older"; inset: root.narrow ? 9px : 14px; selected: root.day == 5; enabled: !root.sending; clicked => { root.day = 5; } }
+            }
+            if root.day == 5: Rectangle { height: 8px; }
+            if root.day == 5: Field { text <=> root.older; hint: "YYYY-MM-DD (past 30 days)"; enabled: !root.sending; ring: Look.field; init => { self.focus(); } }
+            Rectangle { height: 16px; }
+            HorizontalLayout {
+                alignment: start; spacing: 6px;
+                Question { text: "What were you doing?"; }
+                Text { text: "Optional"; color: Look.soft; font-size: 14px; }
+            }
+            Field { hint: "What were you doing?"; text <=> root.note; enabled: !root.sending; ring: Look.field; }
+            Rectangle { height: 16px; }
+            Question { text: "Sent with your answers"; }
+            if root.facts.length == 0 && root.trouble == "": Text { text: "Getting the facts…"; color: Look.soft; }
+            if root.facts.length > 0: Rectangle {
+                background: white;
+                VerticalLayout {
+                    padding: 14px; spacing: 5px;
+                    for f in root.facts: HorizontalLayout {
+                        Text { width: 92px; text: f.name; font-family: Look.mono; font-size: 13px; color: Look.soft; vertical-alignment: top; }
+                        Text { text: f.value; font-family: Look.mono; font-size: 13px; color: Look.ink; horizontal-stretch: 1; wrap: word-wrap; }
+                    }
+                }
+                if keys.has-focus: Rectangle { border-width: 2px; border-color: Look.field; }
+                keys := FocusScope {
+                    key-pressed(e) => {
+                        if (e.text == Key.DownArrow || e.text == Key.PageDown) {
+                            scroller.content-y = min(0px, max(scroller.visible-height - scroller.content-height, scroller.content-y - 100px));
+                            return accept;
+                        }
+                        if (e.text == Key.UpArrow || e.text == Key.PageUp) { scroller.content-y = min(0px, scroller.content-y + 100px); return accept; }
+                        return reject;
+                    }
+                }
+            }
+        }
+    }
+    VerticalLayout {
+        padding-left: root.gutter; padding-right: root.gutter; padding-top: 8px; padding-bottom: 32px; spacing: 8px;
+        if root.trouble != "": Text { text: root.trouble; color: Look.ink; wrap: word-wrap; }
+        HorizontalLayout {
+            alignment: start; spacing: 10px;
+            Chip {
+                text: root.sending ? "Sending…" : "Send"; height: 42px; inset: 18px; fill: Look.field; ring: white; text-color: white;
+                enabled: root.ready && root.facts[0].value != "signed out";
+                clicked => { root.answer(false); }
+            }
+            Chip { text: root.copy-label == "" ? "Copy" : root.copy-label; height: 42px; inset: 18px; enabled: root.ready; clicked => { root.answer(true); } }
+        }
+    }
+}
+
 export component App inherits Window {
     in-out property <int> tab;
     in property <image> mark;
@@ -648,7 +767,13 @@ export component App inherits Window {
     callback add-folder;
     callback remove-folder(int);
     callback set-at-login(bool);
-    callback copy-report;
+    in property <[Fact]> report-facts;
+    in property <[Fact]> report-days;
+    in property <string> report-error;
+    in property <bool> sending;
+    in property <bool> sent;
+    callback open-report;
+    callback submit-report(string, string, string, bool);
     callback sign-in;
     callback sign-out;
     public function put-on-clipboard() { report.select-all(); report.copy(); }
@@ -822,6 +947,11 @@ export component App inherits Window {
                             }
                             if root.sign-in-note != "" && root.user == "": Text { text: root.sign-in-note; color: white; font-weight: 600; wrap: word-wrap; }
                         }
+                        if root.tab == 5: VerticalLayout {
+                            alignment: center; spacing: 16px;
+                            Text { text: root.sent ? "Got it" : "Something\nmissing?"; color: white; font-family: Look.head; font-weight: 700; font-size: 56px; letter-spacing: -1.5px; }
+                            Text { text: root.sent ? "Thanks for telling us." : "Tell us and we'll look into it."; color: Look.field-soft; font-size: 16px; }
+                        }
                         if root.tab == 4 && root.picked-count == 0: VerticalLayout {
                             padding-top: 30px;
                             if root.frames-day != "": Text { text: root.frames-count; color: white; font-family: Look.head; font-weight: 700; font-size: 54px; letter-spacing: -1.5px; }
@@ -887,6 +1017,7 @@ export component App inherits Window {
             }
         }
         VerticalLayout {
+            visible: root.tab != 5;
             horizontal-stretch: 1;
             HorizontalLayout {
                 height: 58px; padding-left: 28px; spacing: 4px; padding-top: 16px; padding-bottom: 8px;
@@ -980,8 +1111,8 @@ export component App inherits Window {
                                 if !root.offline: Text { text: root.version-note; font-size: 14px; color: Look.soft; vertical-alignment: center; }
                             }
                             Setting {
-                                name: "Something not working?"; note: "Copies a report for when you ask for help. It has your username, folder names and recent errors in it.";
-                                Chip { text: root.copy-label == "" ? "Copy report" : root.copy-label; enabled: root.copy-label == ""; clicked => { root.copy-report(); } }
+                                name: "Something missing?"; note: "Tell us and we'll look into it.";
+                                Chip { text: "Tell us"; clicked => { root.open-report(); } }
                             }
                             if root.user != "": Setting {
                                 name: "Sign out"; trouble: root.sign-out-trouble != "";
@@ -1029,6 +1160,23 @@ export component App inherits Window {
                     }
                 }
             }
+        }
+    }
+    if root.tab == 5 && !root.sent: Missing {
+        x: 384px; width: parent.width - 384px; height: min(parent.height, 646px);
+        facts: root.report-facts; days: root.report-days; trouble: root.report-error;
+        sending: root.sending; copy-label: root.copy-label;
+        submit(k, d, n, copy) => { root.submit-report(k, d, n, copy); }
+        back => { root.tab = 3; }
+    }
+    if root.tab == 5 && root.sent: VerticalLayout {
+        x: 384px; width: parent.width - 384px; height: parent.height;
+        alignment: center; padding: 40px; spacing: 10px;
+        Text { text: "Your report is in"; font-family: Look.head; font-weight: 600; font-size: 30px; color: Look.ink; }
+        Text { text: "We might message you on Slack if we need to know more."; font-size: 16px; color: Look.soft; wrap: word-wrap; }
+        HorizontalLayout {
+            padding-top: 10px; alignment: start;
+            Chip { text: "Done"; fill: Look.field; ring: white; text-color: white; height: 42px; init => { self.focus(); } clicked => { root.tab = 3; } }
         }
     }
     if root.viewing: Viewer {

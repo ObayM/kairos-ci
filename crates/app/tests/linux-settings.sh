@@ -26,8 +26,13 @@ is "starts at login" "$(bin/kairos autostart)" off
 click 942 304 1; shot switched; is "turns it on" "$(bin/kairos autostart)" on
 click 942 304 1; is "and off" "$(bin/kairos autostart)" off
 click 125 433; is "opens the site" "$(cat "$BROWSER.url")" http://127.0.0.1:8999/settings
-click 910 450 9; shot copied; is "copies the report" "$(timeout 3 xclip -o -selection clipboard | head -1 | cut -c1-13)" "Kairos doctor"
-click 923 537 1.5; shot signed-out; is "signs out" "$(ls "$KAIROS_DIR/account.json" 2> /dev/null)" ""
+click 922 440 2
+click 505 276; xdotool type "Two hours in OpenCode after lunch"; sleep .4; shot missing-form
+click 538 590; is "copies the report" "$(timeout 3 xclip -o -selection clipboard | head -1)" "kind: missing"
+click 450 590 2; shot missing-failed
+click 450 590 2; shot missing-sent
+click 450 370
+click 923 517 1.5; shot signed-out; is "signs out" "$(ls "$KAIROS_DIR/account.json" 2> /dev/null)" ""
 click 72 408 2.5; shot signed-in; is "signs in" "$(grep -o grace "$KAIROS_DIR/account.json")" grace
 kill -0 $app || failed=1
 exit $failed
