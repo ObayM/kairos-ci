@@ -121,6 +121,11 @@ pub fn target_of(spans: impl IntoIterator<Item = Span>, lo: i64, hi: i64) -> Vec
     union(clipped)
 }
 
+/// `iv` without the time inside `off`.
+fn outside(iv: Vec<Span>, off: &[Span]) -> Vec<Span> {
+    off.iter().fold(iv, |iv, &(from, to)| iv.into_iter().flat_map(|(s, e)| [(s, e.min(from)), (s.max(to), e)]).filter(|(s, e)| e > s).collect())
+}
+
 /// What each beat can at most be credited with: the gap to the one before it up to 120 s, the first beat counted as if
 /// it had a gap that long (an earlier beat sent later only shortens it). `beats` is sorted and has no repeats.
 pub fn cover(beats: &[i64]) -> Vec<Iv> {
@@ -465,7 +470,8 @@ async fn beats_since(c: &impl GenericClient, user_id: i64, project: &str, since:
 }
 
 /// What to send for each project that is on. Of the on rows that resolve to one project now, only the earliest sends.
-/// A row sends everything it has until one pass gets through all of it, and after that the last week.
+/// A row sends everything it has until one pass gets through all of it, and after that the last week, but never time from
+/// while it was off.
 async fn plan_user(st: &St, user_id: i64, username: &str, tz: Tz, cutoff: i64) -> Result<Vec<Planned>> {
     let c = st.pool.get().await?;
     let rows: Vec<(String, String, bool, bool)> = c
@@ -490,12 +496,17 @@ async fn plan_user(st: &St, user_id: i64, username: &str, tz: Tz, cutoff: i64) -
     for r in &rows {
         beats.insert(r.0.clone(), beats_since(&c, user_id, &r.0, from).await?);
     }
+    let mut offs: HashMap<String, Vec<Span>> = HashMap::new();
+    for r in c.query("SELECT project, start_ts, COALESCE(end_ts, 'infinity') FROM hackatime_offs WHERE user_id = $1", &[&user_id]).await? {
+        offs.entry(r.get(0)).or_default().push((r.get(1), r.get(2)));
+    }
     drop(c);
     let spans = load_carved(st, user_id, from as f64, cutoff as f64).await.map_err(|e| anyhow!("loading spans: {}", e.status))?;
     let mut pieces: HashMap<String, Vec<(Iv, Vec<Span>)>> = HashMap::new();
     for canon in rows.iter().map(|r| canonical(&r.0)).collect::<BTreeSet<_>>() {
         let mine = spans.iter().filter(|s| s.project.as_deref() == Some(canon.as_str())).map(|s| (s.start, s.end));
-        let days = split(tz, &target_of(mine, from, cutoff)).into_iter().collect();
+        let off = senders.iter().find(|(_, c)| *c == canon).and_then(|(r, _)| offs.get(&r.0)).map(Vec::as_slice).unwrap_or_default();
+        let days = split(tz, &outside(target_of(mine, from, cutoff), off)).into_iter().collect();
         pieces.insert(canon, days);
     }
     let mut left: HashMap<i64, i64> = HashMap::new();
