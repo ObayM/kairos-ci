@@ -1,7 +1,7 @@
 use anyhow::{bail, Context, Result};
 
 use crate::config::Config;
-use crate::{accounts, db, jobs, programs, router, App};
+use crate::{accounts, db, jobs, programs, router, visits, App};
 
 pub const USAGE: &str = "usage: kairos-server [serve | migrate | grant <username> <user|reviewer|admin|superadmin> | program create <slug> <name> | program key <slug> [--name <name>] | program revoke <key-prefix> | program list | rebuild [<username>] | delete <username>]";
 
@@ -148,8 +148,17 @@ async fn serve() -> Result<()> {
     jobs::spawn(st.clone());
     let listener = tokio::net::TcpListener::bind(&bind).await?;
     tracing::info!(bind, "listening");
+    let stop = {
+        let st = st.clone();
+        async move {
+            shutdown_signal().await;
+            if let Err(e) = visits::save(&st).await {
+                tracing::warn!(error = format!("{e:#}"), "the last visits were not saved");
+            }
+        }
+    };
     axum::serve(listener, router(st).into_make_service_with_connect_info::<std::net::SocketAddr>())
-        .with_graceful_shutdown(shutdown_signal())
+        .with_graceful_shutdown(stop)
         .await?;
     Ok(())
 }
