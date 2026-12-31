@@ -1,5 +1,8 @@
 # A stand-in for the site that signs anyone in as grace, for the click tests.
+import datetime
 import json
+import os
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlsplit
 
@@ -24,7 +27,12 @@ class Site(BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         if self.path == "/api/v1/missing":
             report = json.loads(body)
-            if self.headers.get("Authorization") != "Bearer kd_test" or report.get("note") != "Two hours in OpenCode after lunch":
+            if self.headers.get("Authorization") != "Bearer kd_test":
+                return self.answer(400)
+            if report.get("note") == "Two hours in OpenCode\nafter lunch" and report.get("day") == str(datetime.date.today() - datetime.timedelta(days=1)):
+                (Path(os.environ["KAIROS_DIR"]) / "keyboard").write_text("yes")
+                return self.answer(200)
+            if report.get("note") != "Two hours in OpenCode after lunch":
                 return self.answer(400)
             if not hasattr(self.server, "first"):
                 self.server.first = body
