@@ -195,13 +195,22 @@ class Viewer {
   }
 }
 
+const ICONS = {
+  today: '..#####.. .#.....#. #...#...# #...#...# #...###.# #.......# #.......# .#.....#. ..#####..',
+  week: '......... ......##. ......##. ...##.##. ...##.##. ...##.##. ##.##.##. ##.##.##. ##.##.##.',
+  frames: '......... ######### #.......# #.##....# #.##.#..# #...###.# #.#####.# #.......# #########',
+  device: '......... ######### #.......# #.......# #.......# #.......# ######### ...###... ..#####..',
+  settings: '......... ..#...... ######### ..#...... ......#.. ######### ......#.. ...#..... #########',
+};
+const icon = (k) => `<svg viewBox="0 0 9 9" aria-hidden="true" shape-rendering="crispEdges"><path d="${ICONS[k].split(' ').map((r, y) => [...r].map((c, x) => (c === '#' ? `M${x} ${y}h1v1h-1z` : '')).join('')).join('')}"/></svg>`;
+
 const App = {
   who: 'agent', tab: 'today', folders: ['~/school/diary'], login: true,
   init() {
     this.el = $('#win');
-    this.el.innerHTML = '<div class="win-bar" aria-hidden="true"><i></i><i></i><i></i>Kairos</div><div class="win-side"></div><div class="win-main"><div class="tabs" role="tablist" aria-label="Kairos window"></div><div class="body" role="tabpanel" id="win-body" tabindex="-1"></div></div>';
-    const tabs = { today: 'Today', week: 'Week', frames: 'Frames', device: 'This device', settings: 'Settings' };
-    $('.tabs', this.el).innerHTML = Object.entries(tabs).map(([k, v]) => `<button type="button" role="tab" id="tab-${k}" data-tab="${k}" aria-controls="win-body">${v}</button>`).join('');
+    this.el.innerHTML = '<div class="win-bar" aria-hidden="true"><i></i><i></i><i></i>Kairos</div><div class="rail"><i class="mark"></i><div class="tabs" role="tablist" aria-label="Kairos window"></div></div><div class="win-main body" role="tabpanel" id="win-body" tabindex="-1"></div>';
+    const tabs = { today: 'Today', week: 'Week', frames: 'Frames', device: 'Device', settings: 'Settings' };
+    $('.tabs', this.el).innerHTML = Object.entries(tabs).map(([k, v]) => `<button type="button" role="tab" id="tab-${k}" data-tab="${k}" aria-controls="win-body">${icon(k)}${v}</button>`).join('');
     tablist($('.tabs', this.el), (b) => this.show(b.dataset.tab));
     $$('.seg button').forEach((b) => { b.onclick = () => { this.who = b.dataset.who; $$('.seg button').forEach((o) => o.setAttribute('aria-pressed', o === b)); this.show(this.tab); }; });
     Film.sub(() => { if (this.tab === 'frames' && !this.viewing) this.show('frames'); });
@@ -211,16 +220,15 @@ const App = {
     this.tab = tab; this.viewing = false;
     $$('.tabs button', this.el).forEach((b) => { const on = b.dataset.tab === tab; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; });
     $('.body', this.el).setAttribute('aria-labelledby', 'tab-' + tab);
-    this.side = $('.win-side', this.el); this.body = $('.body', this.el);
+    this.body = $('.body', this.el);
     this[tab](DAYS[this.who]);
-    this.side.insertAdjacentHTML('afterbegin', '<span class="logo"><i class="mark"></i>Kairos</span>');
   },
   today(d) {
-    this.side.innerHTML = `<div class="wdial"><canvas role="img" aria-label="The day as a pixel clock, midnight at the top. Colored cells are focus time, by kind of work."></canvas><div><b>${mins(d.total)}</b>focus time today</div></div>${kindRows(d.work, d.agents)}`;
-    const c = $('canvas', this.side);
-    dial(c, d.spans, d.now);
+    const clock = `<div class="sum"><div class="wdial"><canvas role="img" aria-label="The day as a pixel clock, midnight at the top. Colored cells are focus time, by kind of work."></canvas><div><b>${mins(d.total)}</b>focus time today</div></div>${kindRows(d.work, d.agents)}</div>`;
     const long = Math.max(...d.sessions.map((s) => s.end - s.at)), step = Math.max(3, Math.ceil(long / 36));
-    this.body.innerHTML = '<h3>Saturday, December 26</h3>' + d.sessions.map((s, i) => `${i ? `<p class="gap">Break, ${mins(s.at - d.sessions[i - 1].end)}</p>` : ''}<div class="sess" tabindex="0"><time>${clockOf(s.at)}<span>${clockOf(s.end)}</span></time><div><strong>${s.project}</strong><small>${s.tools}</small><canvas aria-hidden="true"></canvas><small>${s.facts}</small></div><b>${mins(sum(s.work))}</b></div>`).join('');
+    this.body.innerHTML = '<h3>Saturday, December 26</h3>' + clock + d.sessions.map((s, i) => `${i ? `<p class="gap">Break, ${mins(s.at - d.sessions[i - 1].end)}</p>` : ''}<div class="sess" tabindex="0"><time>${clockOf(s.at)}<span>${clockOf(s.end)}</span></time><div><strong>${s.project}</strong><small>${s.tools}</small><canvas aria-hidden="true"></canvas><small>${s.facts}</small></div><b>${mins(sum(s.work))}</b></div>`).join('');
+    const c = $('.wdial canvas', this.body);
+    dial(c, d.spans, d.now);
     $$('.sess', this.body).forEach((el, i) => {
       const s = d.sessions[i];
       s.spans = d.spans.filter((x) => x.a >= s.at && x.b <= s.end);
@@ -236,22 +244,21 @@ const App = {
       Object.entries(w).forEach(([k, v]) => { all[k] = (all[k] || 0) + v; o.work[k] = (o.work[k] || 0) + v; o.days[i] += v; });
     }));
     const cell = 20;
-    this.side.innerHTML = `<p class="wk-n">${mins(sum(all))}</p><p class="side-p">focus time, last 7 days</p><div class="wk" aria-hidden="true">${d.days.map((day, i) => {
+    const chart = `<div class="sum of-week"><div class="wk" aria-hidden="true">${d.days.map((day, i) => {
       let n = 0, at = 0, out = [];
       for (const k of Object.keys(KINDS)) { n += Object.values(day.projects).reduce((a, w) => a + (w[k] || 0), 0); while (at < Math.round(n / cell)) { out.unshift(`<i style="background:${color(k)}"></i>`); at++; } }
       return `<div class="${i === 6 ? 'now' : ''}">${out.join('') || '<i class="none"></i>'}<span>${day.name}</span></div>`;
-    }).join('')}</div>${kindRows(all)}`;
+    }).join('')}</div><div><p class="big">${mins(sum(all))}</p><p class="soft">focus time this week</p>${kindRows(all)}</div></div>`;
     const top = Math.max(...Object.values(projects).flatMap((p) => p.days));
-    this.body.innerHTML = '<h3>December 20 to 26</h3>' + Object.entries(projects).sort((a, b) => sum(b[1].work) - sum(a[1].work)).map(([p, o]) => `<div class="proj"><div><strong>${p}</strong><small>${d.uses[p]}</small></div><div class="days" aria-hidden="true">${o.days.map((n) => `<i style="height:${n / top * 100}%"></i>`).join('')}</div><b>${mins(sum(o.work))}</b>${stack(Object.fromEntries(byKind(o.work)))}</div>`).join('');
+    this.body.innerHTML = '<h3>December 20 to 26</h3>' + chart + Object.entries(projects).sort((a, b) => sum(b[1].work) - sum(a[1].work)).map(([p, o]) => `<div class="proj"><div><strong>${p}</strong><small>${d.uses[p]}</small></div><div class="days" aria-hidden="true">${o.days.map((n) => `<i style="height:${n / top * 100}%"></i>`).join('')}</div><b>${mins(sum(o.work))}</b>${stack(Object.fromEntries(byKind(o.work)))}</div>`).join('');
   },
   frames() {
     const n = Film.list.length;
-    this.side.innerHTML = `<p class="wk-n">${n}</p><p class="side-p">${n === 1 ? 'picture' : 'pictures'} today</p><p class="side-p" style="margin:22px 0">A picture of the app you make things in, every 30 seconds. Stays on your device unless you share the project.</p><p><button type="button" class="chip solid">Watch the day</button></p>`;
-    const b = $('button', this.side);
+    if (!n) { this.body.innerHTML = '<h3>Saturday, December 26</h3><p>No pictures left. Draw something further down and they show up here.</p>'; return; }
+    this.body.innerHTML = `<h3>Saturday, December 26</h3><div class="sum of-frames"><div><p class="big">${n}</p><p class="soft">${n === 1 ? 'picture' : 'pictures'} today</p></div><p class="soft">A picture of the app you make things in, every 30 seconds. They stay here unless you share the project.</p><button type="button" class="chip solid">Watch the day</button></div><div class="tiles"><p><b>${Film.mine ? 'duck.png' : 'Krita'}</b>${Film.list[0].time.slice(0, 5)} to ${Film.list[n - 1].time.slice(0, 5)}, ${n} ${n === 1 ? 'picture' : 'pictures'}</p><div></div></div>`;
+    const b = $('.of-frames button', this.body);
     b.disabled = n < 2;
     b.onclick = () => this.view(0, true);
-    if (!n) { this.body.innerHTML = '<h3>Saturday, December 26</h3><p>No pictures left. Draw something further down and they show up here.</p>'; return; }
-    this.body.innerHTML = `<h3>Saturday, December 26</h3><div class="tiles"><p><b>${Film.mine ? 'duck.png' : 'Krita'}</b>${Film.list[0].time.slice(0, 5)} to ${Film.list[n - 1].time.slice(0, 5)}, ${n} ${n === 1 ? 'picture' : 'pictures'}</p><div></div></div>`;
     const box = $('.tiles > div', this.body);
     Film.list.forEach((f, i) => {
       const t = document.createElement('button'), c = document.createElement('canvas');
@@ -271,14 +278,11 @@ const App = {
     if (play) v.play();
   },
   device(d) {
-    const n = d.tools.ai.length + d.tools.ed.length;
-    this.side.innerHTML = `<p class="wk-n" style="font-size:130px;margin-top:70px">${n}</p><h3 style="margin-top:8px">${n === 1 ? 'tool' : 'tools'} found on this device</h3>`;
     const list = (t, l) => (l.length ? `<h4>${t}</h4>${l.map((x) => `<div class="row"><i></i><div><b>${x}</b></div></div>`).join('')}` : '');
     this.body.innerHTML = `<h3>This device</h3>${list('AI tools', d.tools.ai)}${list('Editors', d.tools.ed)}<p style="margin-top:16px;color:var(--soft)">Install another tool later and Kairos picks it up on its own.</p>`;
   },
   settings() {
-    this.side.innerHTML = '<p class="wk-n" style="margin-top:150px">ada</p><h3 style="margin-top:8px">signed in on this device</h3><p class="side-p">Your profile, projects and Hackatime live on the website.</p>';
-    this.body.innerHTML = `<h3>Settings</h3><h4>Folders Kairos skips</h4>${this.folders.map((f, i) => `<div class="row"><div><b>${f}</b></div><button type="button" class="chip" data-rm="${i}" aria-label="Remove ${f}">Remove</button></div>`).join('')}<p style="margin-top:8px"><button type="button" class="chip" data-add style="background:#fff">Add a folder</button></p><h4>This device</h4><div class="row"><div><b>Start when I log in</b>${this.login ? '' : '<small>After a restart, open Kairos and press Start</small>'}</div><button type="button" class="sw" role="switch" aria-checked="${this.login}" aria-label="Start when I log in"></button></div><div class="row"><div><b>Kairos</b><small>Updates itself</small></div></div>`;
+    this.body.innerHTML = `<h3>Settings</h3><div class="row"><div><b>ada</b><small>Your profile, projects and Hackatime are on the site.</small></div></div><h4>Folders Kairos skips</h4>${this.folders.map((f, i) => `<div class="row"><div><b>${f}</b></div><button type="button" class="chip" data-rm="${i}" aria-label="Remove ${f}">Remove</button></div>`).join('')}<p style="margin-top:8px"><button type="button" class="chip" data-add style="background:#fff">Add a folder</button></p><h4>This device</h4><div class="row"><div><b>Start when I log in</b>${this.login ? '' : '<small>After a restart, open Kairos and press Start</small>'}</div><button type="button" class="sw" role="switch" aria-checked="${this.login}" aria-label="Start when I log in"></button></div><div class="row"><div><b>Kairos</b><small>Updates itself</small></div></div>`;
     const again = (sel) => { this.show('settings'); $(sel, this.body)?.focus({ preventScroll: true }); };
     $$('[data-rm]', this.body).forEach((b) => { b.onclick = () => { this.folders.splice(+b.dataset.rm, 1); again('[data-add]'); }; });
     const add = $('[data-add]', this.body), more = ['~/school/diary', '~/school/essays', '~/secret-project'].filter((f) => !this.folders.includes(f));
@@ -292,7 +296,7 @@ function tablist(el, pick) {
   const all = () => $$('[role=tab]', el);
   el.addEventListener('click', (e) => { const b = e.target.closest('[role=tab]'); if (b) pick(b); });
   el.addEventListener('keydown', (e) => {
-    const l = all(), i = l.indexOf(document.activeElement), to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: l.length - 1 }[e.key];
+    const l = all(), i = l.indexOf(document.activeElement), to = { ArrowRight: i + 1, ArrowLeft: i - 1, ...(el.matches('.tabs') && { ArrowDown: i + 1, ArrowUp: i - 1 }), Home: 0, End: l.length - 1 }[e.key];
     if (to == null || i < 0) return;
     e.preventDefault();
     const b = l[(to + l.length) % l.length];
