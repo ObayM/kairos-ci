@@ -38,7 +38,7 @@ function render(state, status) {
   show('note', ok ? pausedNote(status.paused_until) : null);
   if (state === 'offline') show('note', 'Start the Kairos app and this tab tracker reconnects by itself.');
   if (state === 'blocked') {
-    show('note', 'The extension needs permission to reach the Kairos app on this computer. Nothing else is allowed.');
+    show('note', 'The extension needs permission to reach the Kairos app on this device. Nothing else is allowed.');
   }
   $('grant').hidden = state !== 'blocked';
   $('dashboard').href = dashboardUrl(status?.server);
