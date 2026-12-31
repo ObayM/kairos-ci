@@ -165,7 +165,7 @@ pub fn answer(p: &Page, method: &str, path: &str, host: Option<&str>, origin: Op
             None => Answer::error(404, "not found"),
         },
         ("GET", "days") => Answer::json(200, &days(&p.dir)),
-        ("GET", "skipped") => Answer::json(200, &json!({ "file": super::skipped(now()) })),
+        ("GET", "skipped") => Answer::json(200, &json!({ "file": super::skipped(now()), "needs_relogin": crate::platform::frames_needs_relogin() })),
         ("GET", r) if r.starts_with("day/") => match valid_day(&r[4..]) {
             Some(d) => Answer::json(200, &day(&p.dir, d)),
             None => Answer::error(404, "no such day"),

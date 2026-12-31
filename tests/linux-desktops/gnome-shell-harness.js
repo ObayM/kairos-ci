@@ -5,7 +5,8 @@ const [variant, pidList] = imports.system.programArgs;
 const pids = pidList.split(',').map(Number);
 const dir = `${GLib.path_get_dirname(imports.system.programInvocationName)}/../../packaging/gnome-extension/${variant}`;
 
-let source = new TextDecoder().decode(Gio.File.new_for_path(`${dir}/extension.js`).load_contents(null)[1]);
+const bytes = Gio.File.new_for_path(`${dir}/extension.js`).load_contents(null)[1];
+let source = typeof TextDecoder !== 'undefined' ? new TextDecoder().decode(bytes) : imports.byteArray.toString(bytes);
 if (variant === 'modern') {
     source = source
         .replace(/^import Gio from 'gi:\/\/Gio';$/m, 'const Gio = imports.gi.Gio;')
@@ -25,6 +26,7 @@ const display = {
     disconnect: id => handlers.delete(id),
 };
 const windowFor = pid => ({
+    get_id: () => pid,
     get_pid: () => pid,
     get_wm_class: () => `class-${pid}`,
     get_title: () => `title-${pid}`,
