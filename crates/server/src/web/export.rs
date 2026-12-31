@@ -135,12 +135,14 @@ const SECTIONS: &[(&str, &str)] = &[
         "SELECT json_build_object('project', project, 'time', ts, 'sent_at', sent_at)
          FROM hackatime_beats WHERE user_id = $1 ORDER BY ts, project",
     ),
-    (
-        "events",
-        "SELECT json_build_object('device_id', e.device_id, 'seq', e.seq, 'received_at', e.received_at, 'event', e.body)
-         FROM events e JOIN devices d ON d.id = e.device_id WHERE d.user_id = $1 ORDER BY e.device_id, e.seq",
-    ),
 ];
+
+const PAGE: i64 = 2000;
+
+// A page at a time off the primary key. In one query Postgres sorts a whole device first, and an account with hundreds of
+// thousands of events was cut off for being silent that long.
+pub const EVENTS: &str = "SELECT seq, json_build_object('device_id', device_id, 'seq', seq, 'received_at', received_at, 'event', body)::text
+     FROM events WHERE device_id = $1 AND seq > $2 ORDER BY seq LIMIT $3";
 
 async fn write(st: &St, user_id: i64, out: &mut Out) -> Result<()> {
     let mut c = st.pool.get().await?;
@@ -178,7 +180,28 @@ async fn write(st: &St, user_id: i64, out: &mut Out) -> Result<()> {
         }
         out.push("]").await?;
     }
-    out.push("}\n").await?;
+    out.push(",\"events\":[").await?;
+    let page = tx.prepare(EVENTS).await?;
+    let mut first = true;
+    for d in tx.query("SELECT id FROM devices WHERE user_id = $1 ORDER BY id", &[&user_id]).await? {
+        let device: i64 = d.get(0);
+        let mut after = i64::MIN;
+        loop {
+            let rows = tx.query(&page, &[&device, &after, &PAGE]).await?;
+            for r in &rows {
+                if !first {
+                    out.push(",").await?;
+                }
+                first = false;
+                out.push(r.get(1)).await?;
+            }
+            match rows.last() {
+                Some(r) if rows.len() as i64 == PAGE => after = r.get(0),
+                _ => break,
+            }
+        }
+    }
+    out.push("]}\n").await?;
     out.flush().await?;
     tx.commit().await?;
     Ok(())
