@@ -50,6 +50,7 @@ pub struct Summary {
     pub classes: Vec<Row>,
     pub languages: Vec<Row>,
     pub picker: Option<Picker>,
+    pub all_projects: Option<String>,
 }
 
 /// The dashboard's date picker. The calendar gets every day's focus seconds, keyed by date.
@@ -62,8 +63,11 @@ pub struct Picker {
     pub to: String,
     pub today: String,
     pub week: String,
+    pub month: String,
     pub start: String,
     pub json: String,
+    /// Whether the page also offers All time, which it then opens on.
+    pub all: bool,
 }
 
 pub fn kind(class: &str) -> (&'static str, &'static str) {
@@ -106,13 +110,18 @@ fn sorted(m: BTreeMap<String, f64>) -> Vec<(String, f64)> {
     v
 }
 
-/// Missing or unreadable dates fall back to the last 30 days. Days after today are cut.
-pub fn picked(from: Option<&str>, to: Option<&str>, today: NaiveDate) -> (NaiveDate, NaiveDate) {
+/// None when the dates are missing or unreadable. Days after today are cut.
+pub fn chosen(from: Option<&str>, to: Option<&str>, today: NaiveDate) -> Option<(NaiveDate, NaiveDate)> {
     let parse = |d: Option<&str>| d.and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok()).map(|d| d.clamp(NaiveDate::default().min(today), today));
     match (parse(from), parse(to)) {
-        (Some(a), Some(b)) => (a.min(b), a.max(b)),
-        _ => (today.checked_sub_days(Days::new(29)).unwrap_or(today), today),
+        (Some(a), Some(b)) => Some((a.min(b), a.max(b))),
+        _ => None,
     }
+}
+
+/// Missing or unreadable dates fall back to the last 30 days. Days after today are cut.
+pub fn picked(from: Option<&str>, to: Option<&str>, today: NaiveDate) -> (NaiveDate, NaiveDate) {
+    chosen(from, to, today).unwrap_or_else(|| (today.checked_sub_days(Days::new(29)).unwrap_or(today), today))
 }
 
 fn range_label(from: NaiveDate, to: NaiveDate, today: NaiveDate) -> String {
@@ -219,6 +228,7 @@ async fn summary(st: &St, u: &User, today: NaiveDate, hidden: &HashSet<String>, 
         ),
         languages: rows(langs, |_| None, |_| None),
         picker,
+        all_projects: None,
     })
 }
 
@@ -234,8 +244,10 @@ pub fn picker(path: &str, from: NaiveDate, to: NaiveDate, today: NaiveDate, per_
         to: to.to_string(),
         today: today.to_string(),
         week: today.checked_sub_days(Days::new(6)).unwrap_or(today).to_string(),
+        month: today.checked_sub_days(Days::new(29)).unwrap_or(today).to_string(),
         start: per_day.keys().next().unwrap_or(&today).min(&today).to_string(),
         json: serde_json::to_string(&secs)?,
+        all: false,
     })
 }
 
@@ -442,7 +454,8 @@ pub async fn me(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Query(q):
     let all = total_since(&st, u.id, None).await?;
     let snap = live::snapshot(&st, u, dial_day).await?;
     let snap_json = serde_json::to_string(&snap)?.replace("</", "<\\/");
-    let summary = summary(&st, u, today, &HashSet::new(), Some((from, to))).await?;
+    let mut summary = summary(&st, u, today, &HashSet::new(), Some((from, to))).await?;
+    summary.all_projects = Some("/me/projects".to_string());
     let tools = tools(&st, u.id, from, to).await?;
 
     let c = st.pool.get().await?;

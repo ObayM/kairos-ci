@@ -349,8 +349,7 @@
         if (n !== seq) return;
         pendingDay = null;
         const parts = ['days', 'dates', 'boxes', 'tokdays', 'tokboxes'].map((id) => [$(id), doc.getElementById(id)]);
-        if (parts.slice(0, 3).some(([, fresh]) => !fresh)) throw new Error('not the same page');
-        if (parts.slice(3).some(([old, fresh]) => !old !== !fresh)) throw new Error('the token stats changed');
+        if (!parts[1][1] || !parts[2][1] || parts.some(([old, fresh]) => !old !== !fresh)) throw new Error('not the same page');
         const refocus = $('dates').contains(document.activeElement);
         parts.forEach(([old, fresh]) => old && old.replaceWith(fresh));
         if (refocus) $('pick').focus();
