@@ -12,6 +12,7 @@ const FILES: &[(&str, &[u8])] = &[
     ("fonts/funnel-sans.woff2", include_bytes!("../static/fonts/funnel-sans.woff2")),
     ("fonts/plex-mono-400.woff2", include_bytes!("../static/fonts/plex-mono-400.woff2")),
     ("fonts/plex-mono-500.woff2", include_bytes!("../static/fonts/plex-mono-500.woff2")),
+    ("icons.svg", include_bytes!("../static/icons.svg")),
     ("fonts.css", include_bytes!("../static/fonts.css")),
     ("kairos.css", include_bytes!("../static/kairos.css")),
     ("landing.css", include_bytes!("../static/landing.css")),
@@ -36,6 +37,7 @@ fn mime(name: &str) -> &'static str {
     match name.rsplit_once('.').map(|(_, e)| e) {
         Some("css") => "text/css; charset=utf-8",
         Some("js") => "text/javascript; charset=utf-8",
+        Some("svg") => "image/svg+xml",
         Some("woff2") => "font/woff2",
         _ => "application/octet-stream",
     }

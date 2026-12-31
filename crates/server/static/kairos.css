@@ -609,6 +609,97 @@ section h2 {
   font-size: 15px;
 }
 
+.rows .logo {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  margin-right: 10px;
+  vertical-align: -3px;
+  fill: currentColor;
+}
+
+.rows .logo.none {
+  background: var(--tint);
+}
+
+.trows li {
+  position: relative;
+  grid-template-columns: minmax(0,1.8fr) minmax(0,1fr) 104px;
+}
+
+.trows li:hover .bar b,
+.trows li:focus .bar b {
+  background: var(--accent);
+}
+
+.tip {
+  --pxc: var(--edge);
+  position: absolute;
+  z-index: 10;
+  top: 100%;
+  left: 0;
+  right: 0;
+  padding: 14px 16px;
+  background: var(--paper);
+  font-size: 14px;
+  display: none;
+  pointer-events: none;
+}
+
+.trows li:hover .tip,
+.trows li:focus .tip {
+  display: block;
+}
+
+.trows:hover li:focus:not(:hover) .tip {
+  display: none;
+}
+
+.tip p {
+  margin: 0;
+}
+
+.tip .who {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 16px;
+}
+
+.tip .who span,
+.tip dt,
+.tip code {
+  color: var(--soft);
+}
+
+.tip code {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.tip .about {
+  margin-top: 8px;
+}
+
+.tip dl {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 4px 20px;
+  margin: 10px 0 0;
+}
+
+.tip dl div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 10px;
+}
+
+.tip dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
 .devices {
   list-style: none;
   margin: 0;
@@ -983,6 +1074,10 @@ p code {
   overflow-x: auto;
 }
 
+.card:has(.trows) {
+  overflow: visible;
+}
+
 .presets {
   display: flex;
   flex-wrap: wrap;
@@ -1014,7 +1109,8 @@ p code {
     font-size: 13px;
   }
 
-  .rows li {
+  .rows li,
+  .trows li {
     grid-template-columns: minmax(0,1fr) auto;
   }
 

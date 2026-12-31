@@ -69,10 +69,16 @@
       {% if list.is_empty() %}
         <p class="muted">Nothing here yet.</p>
       {% else %}
-        <ul class="rows">
+        <ul class="rows trows">
           {% for r in list.iter() %}
-            <li title="{{ r.hint }}">
-              <span class="n">{{ r.label }}</span><span class="bar"><b style="width:{{ r.pct }}%"></b></span><span class="t">{{ r.value }}</span>
+            <li tabindex="0">
+              <span class="n">{% if let Some(i) = r.icon %}<svg class="logo" aria-hidden="true"><use href="{{ crate::assets::url("icons.svg") }}#{{ i }}"/></svg>{% else %}<span class="logo none"></span>{% endif %}{{ r.label }}</span><span class="bar"><b style="width:{{ r.pct }}%"></b></span><span class="t">{{ r.value }}</span>
+              <div class="tip px">
+                <p class="who"><b>{{ r.label }}</b>{% if !r.by.is_empty() %}<span>{{ r.by }}</span>{% endif %}</p>
+                {% if !r.id.is_empty() %}<code>{{ r.id }}</code>{% endif %}
+                {% if !r.about.is_empty() %}<p class="about">{{ r.about }}</p>{% endif %}
+                <dl>{% for (k, v) in r.facts.iter() %}<div><dt>{{ k }}</dt><dd>{{ v }}</dd></div>{% endfor %}</dl>
+              </div>
             </li>
           {% endfor %}
         </ul>

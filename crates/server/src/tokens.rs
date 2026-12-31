@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 use crate::api::device;
 use crate::credit::day_start;
 use crate::limits::{self, Bucket};
+use crate::models::{self, Info};
 use crate::prices::{self, Counts, Price};
 use crate::util::{err, now, AppError, Res};
 use crate::web::pages::{tool_name, DayBar};
@@ -219,12 +220,35 @@ pub struct Stat {
     pub split: Vec<(&'static str, String)>,
 }
 
-/// A row of a token list: the bar is the share of tokens, the value what the list is sorted by.
+/// A row of a token list: the bar and the value both show what the list is sorted by, the rest is in the card on hover.
 pub struct TRow {
+    pub icon: Option<&'static str>,
     pub label: String,
     pub pct: String,
     pub value: String,
-    pub hint: String,
+    pub by: String,
+    pub id: String,
+    pub about: String,
+    pub facts: Vec<(&'static str, String)>,
+}
+
+fn pct(part: f64, max: f64) -> String {
+    format!("{:.1}", if max > 0.0 { part / max * 100.0 } else { 0.0 })
+}
+
+fn split(n: &Counts) -> Vec<(&'static str, String)> {
+    vec![("In", count(n.input)), ("Out", count(n.output)), ("Cache read", count(n.cache_read)), ("Cache write", count(n.cache_write))]
+}
+
+/// Dollars per million tokens, with the small fractions cheap models need.
+fn per_million(per_token: f64) -> String {
+    let v = per_token * 1e6;
+    let s = format!("{v:.3}");
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    match s.split_once('.') {
+        Some((_, f)) if f.len() == 1 => format!("${s}0"),
+        _ => format!("${s}"),
+    }
 }
 
 pub struct View {
@@ -250,6 +274,7 @@ pub struct ProjectView {
 
 struct Priced {
     prices: HashMap<String, Price>,
+    info: HashMap<String, Info>,
 }
 
 impl Priced {
@@ -257,7 +282,7 @@ impl Priced {
         let mut models: Vec<String> = rows.iter().map(|r| r.model.clone()).collect();
         models.sort();
         models.dedup();
-        Ok(Priced { prices: prices::lookup(c, &models).await? })
+        Ok(Priced { prices: prices::lookup(c, &models).await?, info: models::lookup(c, &models).await? })
     }
 
     fn cost(&self, model: &str, n: &Counts) -> Option<f64> {
@@ -288,16 +313,32 @@ fn tool_rows(rows: &[&DayRow], priced: &Priced) -> Vec<TRow> {
     for &r in rows {
         by.entry(r.harness.clone()).or_default().push(r);
     }
-    let mut list: Vec<(String, Sum)> = by.into_iter().map(|(h, rs)| (h, sum(rs.into_iter(), priced))).filter(|s| s.1.n.total() > 0).collect();
+    let mut list: Vec<(String, Sum, Option<String>)> = by
+        .into_iter()
+        .map(|(h, rs)| {
+            let top = model_rows(&rs, priced).into_iter().next().map(|m| m.label);
+            (h, sum(rs.into_iter(), priced), top)
+        })
+        .filter(|s| s.1.n.total() > 0)
+        .collect();
     list.sort_by(|a, b| b.1.n.total().cmp(&a.1.n.total()).then(a.0.cmp(&b.0)));
     let max = list.first().map_or(0, |s| s.1.n.total()) as f64;
     list.into_iter()
         .take(12)
-        .map(|(h, s)| TRow {
-            label: tool_name(&h),
-            pct: format!("{:.1}", if max > 0.0 { s.n.total() as f64 / max * 100.0 } else { 0.0 }),
-            value: tokens_text(s.n.total()),
-            hint: format!("{} at API prices", money(s.cost)),
+        .map(|(h, s, top)| {
+            let mut facts = split(&s.n);
+            facts.push(("API cost", money(s.cost)));
+            facts.extend(top.map(|m| ("Top model", m)));
+            TRow {
+                icon: models::tool_icon(&h),
+                label: tool_name(&h),
+                pct: pct(s.n.total() as f64, max),
+                value: tokens_text(s.n.total()),
+                by: String::new(),
+                id: String::new(),
+                about: String::new(),
+                facts,
+            }
         })
         .collect()
 }
@@ -316,14 +357,27 @@ fn model_rows(rows: &[&DayRow], priced: &Priced) -> Vec<TRow> {
         .filter(|s| s.1.n.total() > 0)
         .collect();
     list.sort_by(|a, b| b.1.cost.total_cmp(&a.1.cost).then(b.1.n.total().cmp(&a.1.n.total())).then(a.0.cmp(&b.0)));
-    let max = list.iter().map(|s| s.1.n.total()).max().unwrap_or(0) as f64;
+    let max = list.first().map_or(0.0, |s| s.1.cost);
     list.into_iter()
         .take(12)
-        .map(|(m, s, has)| TRow {
-            label: m,
-            pct: format!("{:.1}", if max > 0.0 { s.n.total() as f64 / max * 100.0 } else { 0.0 }),
-            value: if has { money(s.cost) } else { "no price".into() },
-            hint: tokens_text(s.n.total()),
+        .map(|(m, s, has)| {
+            let info = priced.info.get(&m);
+            let mut facts = split(&s.n);
+            if let Some(p) = priced.prices.get(&m) {
+                facts.push(("Price in / out", format!("{} / {} per 1M", per_million(p.input), per_million(p.output))));
+            }
+            facts.extend(info.and_then(|i| i.context).map(|n| ("Context", tokens_text(n))));
+            facts.extend(info.and_then(|i| i.max_output).map(|n| ("Max output", tokens_text(n))));
+            TRow {
+                icon: info.and_then(|i| models::provider_icon(&i.provider)),
+                label: info.map_or_else(|| m.clone(), |i| i.name.clone()),
+                pct: pct(s.cost, max),
+                value: if has { money(s.cost) } else { "no price".into() },
+                by: info.map(|i| i.provider_name.clone()).unwrap_or_default(),
+                id: m,
+                about: info.map(|i| i.about.clone()).unwrap_or_default(),
+                facts,
+            }
         })
         .collect()
 }
@@ -359,7 +413,7 @@ pub async fn view(c: &impl GenericClient, user_id: i64, tz: chrono_tz::Tz, today
         cost: money(s.cost),
         tokens: tokens_text(s.n.total()),
         split: if s.n.total() > 0 {
-            vec![("In", count(s.n.input)), ("Out", count(s.n.output)), ("Cache read", count(s.n.cache_read)), ("Cache write", count(s.n.cache_write))]
+            split(&s.n)
         } else {
             Vec::new()
         },
@@ -429,6 +483,11 @@ mod tests {
     fn money_and_counts_read_like_a_person_would_say_them() {
         assert_eq!((money(0.0), money(0.004), money(1.5), money(12.346), money(1234.4), money(1_234_567.0)), ("$0".into(), "<$0.01".into(), "$1.50".into(), "$12.35".into(), "$1,234".into(), "$1,234,567".into()));
         assert_eq!((count(0), count(999), count(1000), count(1340), count(123_456), count(4_100_000), count(2_000_000_000)), ("0".into(), "999".into(), "1K".into(), "1.3K".into(), "123K".into(), "4.1M".into(), "2B".into()));
+    }
+
+    #[test]
+    fn prices_per_million_keep_small_fractions() {
+        assert_eq!((per_million(5e-6), per_million(2.5e-6), per_million(1.25e-6), per_million(6e-9), per_million(0.0)), ("$5".into(), "$2.50".into(), "$1.25".into(), "$0.006".into(), "$0".into()));
     }
 
     #[test]

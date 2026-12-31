@@ -158,6 +158,9 @@ pub fn spawn(st: St) {
             if let Err(e) = refresh(&st).await {
                 tracing::warn!(error = format!("{e:#}"), "model prices not refreshed, keeping the last good ones");
             }
+            if let Err(e) = crate::models::refresh(&st).await {
+                tracing::warn!(error = format!("{e:#}"), "model details not refreshed, keeping the last good ones");
+            }
             tokio::time::sleep(EVERY).await;
         }
     });
@@ -201,7 +204,7 @@ pub fn candidates(model: &str) -> Vec<String> {
     out
 }
 
-fn first_party(s: &str) -> Option<&'static str> {
+pub fn first_party(s: &str) -> Option<&'static str> {
     let b = s.as_bytes();
     if s.starts_with("gemini-") {
         Some("gemini")

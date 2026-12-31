@@ -21,6 +21,7 @@ pub mod leaderboard;
 pub mod limits;
 pub mod live;
 pub mod networks;
+pub mod models;
 pub mod prices;
 pub mod r2;
 pub mod programs;
