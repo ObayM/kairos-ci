@@ -108,6 +108,11 @@ async fn token_stats_show_to_their_owner_and_on_public_pages_only_when_shared() 
          VALUES ('claude-opus-5-5', 0.000005, 0.000025, 0.0000005, 0.00000625)",
     )
     .await;
+    app.exec(
+        "INSERT INTO model_info (model, name, provider, provider_name, about, context, max_output)
+         VALUES ('claude-opus-5-5', 'Claude Opus 5.5', 'anthropic', 'Anthropic', 'A model <b>for tests</b>.', 1000000, 128000)",
+    )
+    .await;
     let h = hour_ago(1);
     send(
         &app,
@@ -124,6 +129,9 @@ async fn token_stats_show_to_their_owner_and_on_public_pages_only_when_shared() 
     let me = ada.get("/me").await;
     assert!(me.body.contains(r#"id="tokens""#) && me.body.contains("$18.75") && me.body.contains("12.6M tokens"), "{}", me.body);
     assert!(me.body.contains("big-pickle") && me.body.contains("no price") && me.body.contains("Models with no known price"), "{}", me.body);
+    assert!(me.body.contains("<b>Claude Opus 5.5</b><span>Anthropic</span>") && me.body.contains("<b>Claude Opus 5.5 20261101</b>"), "{}", me.body);
+    assert!(me.body.contains(".svg#anthropic") && me.body.contains(".svg#claude-code") && me.body.contains("$5 / $25 per 1M"), "{}", me.body);
+    assert!(!me.body.contains("<b>for tests</b>"), "descriptions are escaped");
     assert!(me.body.contains(r#"id="tokdays""#) && me.body.contains(r#"id="tokboxes""#));
     assert!(me.body.contains("<i>In 1.5M</i><i>Out 100K</i><i>Cache read 10M</i><i>Cache write 1M</i>"), "{}", me.body);
 
