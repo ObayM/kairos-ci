@@ -52,10 +52,15 @@ pub fn round(w: &slint::winit_030::winit::window::Window) {
         let clear: *mut AnyObject = msg_send![class!(NSColor), clearColor];
         let _: () = msg_send![window, setOpaque: false];
         let _: () = msg_send![window, setBackgroundColor: clear];
-        let _: () = msg_send![view, setWantsLayer: true];
+        // The picture is in a layer of its own. AppKit resets the corners of the view's own layer.
         let layer: *mut AnyObject = msg_send![view, layer];
-        let _: () = msg_send![layer, setCornerRadius: 12.0f64];
-        let _: () = msg_send![layer, setMasksToBounds: true];
+        let inside: *mut AnyObject = msg_send![layer, sublayers];
+        let n: usize = msg_send![inside, count];
+        for i in 0..n {
+            let picture: *mut AnyObject = msg_send![inside, objectAtIndex: i];
+            let _: () = msg_send![picture, setCornerRadius: 12.0f64];
+            let _: () = msg_send![picture, setMasksToBounds: true];
+        }
         let _: () = msg_send![window, invalidateShadow];
     }
 }

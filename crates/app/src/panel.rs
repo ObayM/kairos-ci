@@ -173,7 +173,12 @@ pub fn run(args: &[String]) -> Result<Left> {
         let hyprland = hyprland.clone();
         move |_, e| {
             match e {
-                winit::event::WindowEvent::Focused(true) => focused.set(true),
+                winit::event::WindowEvent::Focused(true) => {
+                    focused.set(true);
+                    if let Some(p) = weak.upgrade() {
+                        round_off(&p);
+                    }
+                }
                 winit::event::WindowEvent::Focused(false) => {
                     if focused.replace(false) && opened.elapsed() >= DOUBLE_CLICK {
                         close();
@@ -182,8 +187,11 @@ pub fn run(args: &[String]) -> Result<Left> {
                 winit::event::WindowEvent::CursorMoved { .. } => left.set(None),
                 winit::event::WindowEvent::CursorLeft { .. } => left.set(Some(Instant::now())),
                 winit::event::WindowEvent::Resized(size) => {
-                    if let (Some(p), Some(a)) = (weak.upgrade(), anchor) {
-                        move_to(&p, a, *size);
+                    if let Some(p) = weak.upgrade() {
+                        if let Some(a) = anchor {
+                            move_to(&p, a, *size);
+                        }
+                        round_off(&p);
                     }
                     #[cfg(target_os = "linux")]
                     if let Some(at) = &hyprland {
@@ -203,13 +211,8 @@ pub fn run(args: &[String]) -> Result<Left> {
             if let (Some(a), Some(size)) = (anchor, p.window().with_winit_window(|w| w.outer_size())) {
                 move_to(&p, a, size);
             }
-            p.window().with_winit_window(|w| {
-                #[cfg(windows)]
-                round(w);
-                #[cfg(target_os = "macos")]
-                crate::mac::round(w);
-                w.focus_window();
-            });
+            round_off(&p);
+            p.window().with_winit_window(|w| w.focus_window());
             #[cfg(target_os = "linux")]
             if let Some(at) = &hyprland {
                 at.clone().bring_panel();
@@ -243,6 +246,16 @@ fn move_to(p: &Panel, icon: Anchor, size: winit::dpi::PhysicalSize<u32>) {
             if cfg!(target_os = "macos") { winit::dpi::LogicalPosition::new(x, y).into() } else { winit::dpi::PhysicalPosition::new(x, y).into() };
         w.set_outer_position(to);
     });
+}
+
+/// Again on every event that may be the first with the window on the screen: before that there is nothing to round.
+fn round_off(p: &Panel) {
+    #[cfg(windows)]
+    p.window().with_winit_window(round);
+    #[cfg(target_os = "macos")]
+    p.window().with_winit_window(crate::mac::round);
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let _ = p;
 }
 
 /// Round corners from Windows 11 itself. Windows 10 has none and says so, which is fine.
