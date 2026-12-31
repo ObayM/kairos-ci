@@ -131,6 +131,11 @@ const SECTIONS: &[(&str, &str)] = &[
          FROM hackatime_sync WHERE user_id = $1 ORDER BY enabled_at, project",
     ),
     (
+        "hackatime_offs",
+        "SELECT json_build_object('project', project, 'start', start_ts, 'end', end_ts)
+         FROM hackatime_offs WHERE user_id = $1 ORDER BY start_ts, project",
+    ),
+    (
         "hackatime_beats",
         "SELECT json_build_object('project', project, 'time', ts, 'sent_at', sent_at)
          FROM hackatime_beats WHERE user_id = $1 ORDER BY ts, project",

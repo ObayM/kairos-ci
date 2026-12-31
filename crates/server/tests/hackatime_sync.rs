@@ -660,6 +660,37 @@ async fn disconnecting_stops_sending_and_keeps_what_was_sent() {
 }
 
 #[tokio::test]
+async fn time_from_while_a_project_was_off_is_never_sent() {
+    let (app, f) = setup().await;
+    let (mut b, me) = signed_in(&app).await;
+    link(&app, me.uid).await;
+    turn_on(&app, me.uid, "sam/game").await;
+    project(&app, me.uid, "sam/game").await;
+    span(&app, &me, "editing", "sam/game", 0.0, 600.0).await;
+    sync::run(&app.st, NOW).await.unwrap();
+    let sent = times(&f).len();
+
+    let csrf = b.csrf().await;
+    for on in ["0", "0", "1", "1"] {
+        assert_eq!(toggle(&mut b, &csrf, "sam/game", on).await.status, StatusCode::SEE_OTHER);
+    }
+    assert_eq!(row_count(&app, "SELECT count(*) FROM hackatime_offs WHERE end_ts >= start_ts").await, 1);
+    assert_eq!(row_count(&app, "SELECT count(*) FROM hackatime_offs").await, 1);
+
+    app.exec(&format!("UPDATE hackatime_offs SET start_ts = {}, end_ts = {}", D + 3000.0, D + 6000.0)).await;
+    span(&app, &me, "editing", "sam/game", 2400.0, 6600.0).await;
+    sync::run(&app.st, NOW).await.unwrap();
+    let new = offsets(&times(&f)[sent..]);
+    assert!(new.contains(&3000) && new.contains(&6600), "the work around it goes out: {new:?}");
+    assert!(!new.iter().any(|t| (3001..6120).contains(t)), "{new:?}");
+
+    app.exec("UPDATE hackatime_offs SET end_ts = NULL").await;
+    span(&app, &me, "editing", "sam/game", 8000.0, 9000.0).await;
+    assert_eq!(sync::run(&app.st, NOW).await.unwrap(), 0);
+    app.finish().await;
+}
+
+#[tokio::test]
 async fn two_names_for_one_project_send_it_once() {
     let (app, f) = setup().await;
     let (_b, me) = signed_in(&app).await;
