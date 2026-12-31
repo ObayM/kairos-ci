@@ -27,6 +27,8 @@ Kairos splits every session into **focus time** (you actually working) and **age
 
 - **Focus time vs. agent time**: counts prompting, reading replies, editing code, terminal, and testing separately from unattended agent runs.
 - **Works with your AI tools**: reads session logs from Claude Code, Codex, Cursor, GitHub Copilot, Antigravity, Gemini CLI, Cline, Roo Code, Kilo, opencode, T3 Code, Amp, Freebuff, Qwen Code, Pi, Hermes Agent, and fx, plus any editor or terminal.
+- **Desktop app**: sits in your tray or menu bar with a quick panel for today's time, plus a full window for your day, week, Frames, and settings.
+- **Frames (opt-in)**: keeps a small picture of your art, 3D, or PCB app every 30 seconds while you use it, stored on your device unless you share a project.
 
 > [!TIP]
 > **Already using Hackatime/WakaTime?** You don't need to switch, Editor heartbeats pass through Kairos and get forwarded right back to Hackatime (or wherever they went before) so you can use both just fine!
@@ -56,7 +58,9 @@ Running a Hack Club program (e.g a YSWS) or building an app that reads coding ti
 
 ## Privacy
 
-Kairos is built by privacy nerds, so we care a lot about keeping your stuff on your machine. The only things sent to the server are the bare minimum to add up your hours: timestamps, counts, project names, in-project file paths, and the names of supported AI apps you use, + country/ISP on uploads and optional token/model counts if you enable token stats. Your code, prompts, AI replies, window titles, URLs, and keystrokes never leave your computer, and Kairos never takes screenshots. If you haven't had a coding app open for a few minutes, it stops checking whether you're at your computer until you open one again.
+Kairos is built by privacy nerds, so we keep your stuff on your device. It only sends the bare minimum to add up your hours: timestamps, counts, project names, file paths inside your projects, the names of supported editors and AI tools you use, plus country/ISP on uploads and optional token/model counts if you turn on token stats.
+
+Your code, prompts, AI replies, window titles, URLs, and keystrokes never leave your device. Kairos never takes a picture of anything unless you turn Frames on. When it's on, it only captures the window of the app you make things in, and those pictures stay on your device unless you share the project. If you haven't had a coding app open for a few minutes, it stops checking whether you're at your device until you open one again.
 
 - `kairos exclude <folder>` ignores a folder completely.
 - `kairos pause [30m|1h|2h|tomorrow]` / `kairos resume` pauses and resumes tracking anytime.

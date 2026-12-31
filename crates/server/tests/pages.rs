@@ -223,6 +223,7 @@ async fn an_empty_server_renders_its_pages() {
     let mut visitor = app.browser();
 
     shots.ok("landing", &visitor.get("/").await);
+    shots.ok("privacy", &visitor.get("/privacy").await);
     shots.ok("leaderboards-empty", &visitor.get("/leaderboards").await);
     shots.ok("extension-soon", &visitor.get("/extension").await);
     shots.ok("docs", &visitor.get("/docs").await);
@@ -233,6 +234,7 @@ async fn an_empty_server_renders_its_pages() {
     let mut newbie = app.browser();
     newbie.sign_in("Newbie", "newbie@example.com").await;
     shots.ok("me-new", &newbie.get("/me").await);
+    shots.ok("privacy-signed-in", &newbie.get("/privacy").await);
     shots.ok("settings-new", &newbie.get("/settings").await);
     app.exec("UPDATE users SET email = NULL, slack_id = NULL, is_public = false, show_ai_tools = false WHERE username = 'newbie'").await;
     app.exec("INSERT INTO projects (user_id, id, first_seen, last_seen) SELECT id, 'solo', 1, 2 FROM users WHERE username = 'newbie'").await;
@@ -266,6 +268,7 @@ async fn a_live_server_has_no_test_banner() {
     let app = TestApp::with(&[("KAIROS_AUTH", "hca"), ("HCA_CLIENT_ID", "kairos-live")]).await;
     let shots = Shots::new();
     shots.ok("landing-live", &app.browser().get("/").await);
+    shots.ok("privacy-live", &app.browser().get("/privacy").await);
     shots.ok("leaderboards-live", &app.browser().get("/leaderboards").await);
     app.finish().await;
 }

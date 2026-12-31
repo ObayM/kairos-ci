@@ -208,13 +208,32 @@ async fn the_extension_page_links_to_the_stores_that_are_configured() {
 }
 
 #[tokio::test]
-async fn the_landing_page_mentions_the_tray_pause() {
+async fn public_pages_show_install_commands_and_privacy_before_sign_in() {
     let app = TestApp::new().await;
-    let page = app.browser().get("/").await;
-    for text in ["tray", "pause", "Cursor"] {
-        assert!(page.body.to_lowercase().contains(&text.to_lowercase()), "missing {text:?}");
+    let mut b = app.browser();
+    let page = b.get("/").await;
+    strict(&page);
+    for text in ["tray", "Pause", "Cursor", "Frames", "Watch the video", "Stays with you", "Goes to Kairos"] {
+        assert!(page.body.contains(text), "missing {text:?}");
     }
-    assert!(!page.body.contains('\u{2014}'));
+    assert!(page.body.contains(&format!("irm {}/install.ps1 | iex", app.url)));
+    assert!(page.body.contains(&format!("curl -fsSL {}/install.sh | sh", app.url)));
+    assert!(page.body.contains(&format!("href=\"{}/privacy\"", app.url)));
+    assert!(page.body.contains("<video data-src=\"/static/kairos-web."));
+    assert!(!page.body.contains("https://kairos.hackclub.com"));
+
+    let privacy = b.get("/privacy").await;
+    strict(&privacy);
+    assert!(privacy.body.contains("Last changed") && !privacy.body.contains("[release day]"));
+    assert!(privacy.body.contains(&format!("href=\"{}/auth/login\">Sign in", app.url)));
+
+    b.sign_in("Ada Lovelace", "ada@example.com").await;
+    assert_eq!(b.get("/").await.location(), "/me");
+    let privacy = b.get("/privacy").await;
+    assert_eq!(privacy.status, StatusCode::OK);
+    assert!(privacy.body.contains(&format!("href=\"{}/me\">Dashboard", app.url)));
+    assert!(!privacy.body.contains(">Sign in<"));
+    assert!(b.get("/me").await.body.contains("href=\"/privacy\""));
     app.finish().await;
 }
 
@@ -223,8 +242,9 @@ async fn new_pages_never_use_em_dashes_or_cheat_talk() {
     let app = TestApp::new().await;
     let mut b = app.browser();
     busy_user(&app, &mut b, "Ada Lovelace", "ada@example.com").await;
-    for path in ["/me", "/@ada", "/leaderboards", "/extension", "/"] {
-        let page = b.get(path).await;
+    for path in ["/me", "/@ada", "/leaderboards", "/extension", "/", "/privacy"] {
+        let page = if path == "/" { app.browser().get(path).await } else { b.get(path).await };
+        assert_eq!(page.status, StatusCode::OK, "{path}");
         let text = page.body.to_lowercase();
         assert!(!text.contains('\u{2014}'), "{path}");
         for word in ["cheat", "fraud", "suspicious", "doesn't count", "does not count"] {

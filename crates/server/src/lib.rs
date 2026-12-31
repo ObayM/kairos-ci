@@ -126,6 +126,7 @@ pub fn router(st: St) -> Router {
 
     let mut web = Router::new()
         .route("/", get(web::pages::landing))
+        .route("/privacy", get(web::pages::privacy))
         .route("/me", get(web::pages::me))
         .route("/me/live", get(live::stream))
         .route("/me/timezone", post(web::settings::browser_timezone))
