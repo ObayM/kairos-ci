@@ -50,6 +50,11 @@ impl Out {
 /// Each section: (key, query returning one json column, ordered).
 const SECTIONS: &[(&str, &str)] = &[
     (
+        "missing_reports",
+        "SELECT json_build_object('id', id, 'device_id', device_id, 'at', at, 'kind', kind, 'day', day, 'note', note, 'facts', facts, 'seen_at', seen_at)
+         FROM missing_reports WHERE user_id = $1 ORDER BY id",
+    ),
+    (
         "devices",
         "SELECT json_build_object('id', id, 'name', name, 'os', os, 'client_version', client_version, 'backends', backends,
             'anchor', anchor, 'head', head, 'event_count', event_count, 'created_at', created_at, 'last_seen_at', last_seen_at,

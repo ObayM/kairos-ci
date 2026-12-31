@@ -13,6 +13,7 @@ pub mod http;
 pub mod labels;
 #[cfg(feature = "client")]
 pub mod loopback;
+pub mod missing;
 mod parse;
 #[cfg(feature = "client")]
 pub mod pairing;
