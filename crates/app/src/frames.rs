@@ -5,7 +5,6 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
@@ -196,13 +195,10 @@ fn why(blocked: Option<Blocked>, mac: bool) -> [&'static str; 3] {
 
 /// macOS puts up its question only the first time, so after that the button opens the place to turn it on.
 fn allow(app: &App) {
-    static ASKED: AtomicBool = AtomicBool::new(false);
     let weak = app.as_weak();
     thread::spawn(move || {
-        if ASKED.swap(true, Ordering::Relaxed) {
+        if let Ok(false) = Frames::new().and_then(|f| f.ask_access()) {
             let _ = std::process::Command::new("open").arg("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture").status();
-        } else if Frames::new().and_then(|f| f.ask_access()).is_err() {
-            ASKED.store(false, Ordering::Relaxed);
         }
         load(weak);
     });

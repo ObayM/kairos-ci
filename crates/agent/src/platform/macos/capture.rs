@@ -98,16 +98,18 @@ pub fn preflight_in_child() -> bool {
         .is_some_and(|s| s.success())
 }
 
-/// Asks macOS for Screen Recording permission at most once per process, only when needed.
-pub fn request_capture_access() -> CaptureAccess {
+/// Asks macOS for Screen Recording permission at most once per process, only when needed. Also says whether it asked now.
+pub fn request_capture_access() -> (CaptureAccess, bool) {
     let current = capture_access();
     if current != CaptureAccess::Denied {
-        return current;
+        return (current, false);
     }
+    let mut asked = false;
     ASKED.call_once(|| {
         let _ = CGRequestScreenCaptureAccess();
+        asked = true;
     });
-    capture_access()
+    (capture_access(), asked)
 }
 
 /// Often enough to see most clicks.
