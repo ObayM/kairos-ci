@@ -47,8 +47,9 @@ const Panel = {
     delete page.making;
     const most = Math.max(sum(page), art, 1);
     const row = (n, o) => `<div><p>${n}<b>${secs(sum(o))}</b></p><div style="width:${Math.max(3, sum(o) / most * 100)}%">${stack(o)}</div></div>`;
-    this.el.innerHTML = `<div class="panel-t"><div><b>${secs(total)}</b><span>on this page so far</span></div><canvas aria-hidden="true"></canvas></div>
-      <div class="panel-n ${now ? '' : 'off'}"><i></i>${Track.paused ? 'Paused' : now ? (now === 'making' ? 'duck.png' : 'this page') : 'Taking a break'}<span>${now ? KINDS[now].name : ''}</span></div>
+    const on = Track.paused ? 'Paused' : now ? (now === 'making' ? 'duck.png' : 'this page') : 'Taking a break';
+    this.el.innerHTML = `<div class="panel-t"><div class="panel-c"><canvas aria-hidden="true"></canvas><p><b>${secs(total)}</b>on this page</p></div>
+      <div class="panel-n">${now ? '<p><i></i>Now</p>' : ''}<b>${on}</b>${now ? KINDS[now].name : ''}</div></div>
       <div class="panel-b">${sum(page) ? row('this page', page) : ''}${art ? row('duck.png', { making: art }) : ''}${total ? '' : '<p>Look around for a bit and your time shows up here.</p>'}</div>
       <div class="panel-f">${this.choosing ? '<button type="button" data-p="30">30 minutes</button><button type="button" data-p="60">1 hour</button><button type="button" data-p="0">Until tomorrow</button>' : `<button type="button" data-p="${Track.paused ? 'go' : 'ask'}">${Track.paused ? 'Resume' : 'Pause'}</button><button type="button" data-p="open">Open Kairos</button>`}</div>`;
     const best = Object.entries(w).sort((a, b) => b[1] - a[1])[0];
