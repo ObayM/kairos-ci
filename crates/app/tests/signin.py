@@ -21,7 +21,15 @@ class Site(BaseHTTPRequestHandler):
         self.answer(302, Location=f"http://127.0.0.1:{q['port'][0]}/callback?code=x&state={q['state'][0]}")
 
     def do_POST(self):
-        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if self.path == "/api/v1/missing":
+            report = json.loads(body)
+            if self.headers.get("Authorization") != "Bearer kd_test" or report.get("note") != "Two hours in OpenCode after lunch":
+                return self.answer(400)
+            if not hasattr(self.server, "first"):
+                self.server.first = body
+                return self.answer(503)
+            return self.answer(200 if body == self.server.first else 400)
         if self.path == "/api/v1/device/exchange":
             return self.answer(200, json.dumps({"token": "kd_test2", "username": "grace", "resumed": True}).encode())
         self.answer(200 if self.path == "/api/v1/device/logout" else 503)

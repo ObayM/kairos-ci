@@ -7,8 +7,9 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use kairos_core::{account, exclude, paths};
-use slint::{ComponentHandle, Timer, Weak};
+use chrono::{Days, Local};
+use kairos_core::{account, exclude, missing, paths};
+use slint::{ComponentHandle, Model, Timer, Weak};
 
 use crate::api::{starting_again, Api, Status};
 use crate::{now, view, window, App};
@@ -55,7 +56,36 @@ pub fn wire(app: &App) {
         load_at_login(w, "");
     }));
     app.on_add_folder(on(add_folder));
-    app.on_copy_report(on(copy_report));
+    app.on_open_report(on(open_report));
+    app.on_submit_report({
+        let weak = weak.clone();
+        move |kind, day, note, copy| {
+            let Some(app) = weak.upgrade() else { return };
+            if app.get_sending() || app.get_sent() {
+                return;
+            }
+            let facts = app.get_report_facts().iter().map(|f| missing::Fact { label: f.name.to_string(), value: f.value.to_string() }).collect();
+            let note = (!note.is_empty()).then(|| note.to_string());
+            let report = missing::Report { kind: kind.to_string(), day: day.to_string(), note, facts };
+            if copy {
+                copy_report(&app, &report);
+            } else {
+                app.set_sending(true);
+                app.set_report_error("".into());
+                let weak = weak.clone();
+                thread::spawn(move || {
+                    let result = send_report(&report);
+                    let _ = weak.upgrade_in_event_loop(move |app| {
+                        app.set_sending(false);
+                        match result {
+                            Ok(()) => app.set_sent(true),
+                            Err(e) => app.set_report_error(e.into()),
+                        }
+                    });
+                });
+            }
+        }
+    });
     app.on_sign_in(on(sign_in));
     app.on_start_kairos(on(start));
     app.on_sign_out(on(sign_out));
@@ -169,28 +199,73 @@ fn load_at_login(weak: Weak<App>, trouble: &'static str) {
     });
 }
 
-fn copy_report(weak: Weak<App>) {
-    if let Some(app) = weak.upgrade() {
-        app.set_copy_label("Getting it…".into());
-    }
+fn open_report(weak: Weak<App>) {
+    let Some(app) = weak.upgrade() else { return };
+    let today = Local::now().date_naive();
+    let days = (0..5).map(|i| {
+        let day = today - Days::new(i);
+        let name = match i {
+            0 => "Today".into(),
+            1 => "Yesterday".into(),
+            _ => day.format("%a").to_string(),
+        };
+        crate::Fact { name: name.into(), value: day.to_string().into() }
+    });
+    app.set_report_days(view::model(days.collect()));
+    app.set_report_facts(Default::default());
+    app.set_report_error("".into());
+    app.set_copy_label("".into());
+    app.set_sent(false);
+    app.set_tab(5);
     thread::spawn(move || {
-        let report = says(&["doctor"]).filter(|r| !r.is_empty());
+        let facts = says(&["missing", "--json"]).and_then(|s| serde_json::from_str::<Vec<missing::Fact>>(&s).ok());
         let _ = weak.upgrade_in_event_loop(move |app| {
-            app.set_copy_label(if report.is_some() { "Copied" } else { "Didn't work" }.into());
-            if let Some(report) = report {
-                app.set_report(report.into());
-                app.invoke_put_on_clipboard();
-                app.set_report("".into());
+            if app.get_tab() != 5 || app.get_report_facts().row_count() != 0 {
+                return;
             }
-            let weak = app.as_weak();
-            COPY_AGAIN.with(|t| {
-                t.start(slint::TimerMode::SingleShot, COPIED, move || {
-                    if let Some(app) = weak.upgrade() {
-                        app.set_copy_label("".into());
-                    }
-                })
-            });
+            let Some(facts) = facts.filter(|f| !f.is_empty()) else {
+                app.set_report_error("Couldn't load the facts. Open the form again or run kairos missing.".into());
+                return;
+            };
+            if facts.iter().any(|f| f.label == "from" && f.value == "signed out") {
+                app.set_report_error("Sign in to Kairos first, then try again.".into());
+            }
+            app.set_report_facts(view::model(facts.into_iter().map(|f| crate::Fact { name: f.label.into(), value: f.value.into() }).collect()));
         });
+    });
+}
+
+fn send_report(report: &missing::Report) -> Result<(), String> {
+    let retry = "Couldn't send your report. Try again or run kairos missing.";
+    let mut child = kairos(&["missing", "--send"]).ok_or(retry)?.stdin(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|_| retry)?;
+    let written = child.stdin.take().is_some_and(|input| serde_json::to_writer(input, report).is_ok());
+    let out = child.wait_with_output().map_err(|_| retry)?;
+    if out.status.success() && written {
+        return Ok(());
+    }
+    let message = String::from_utf8_lossy(&out.stderr);
+    Err(if message.trim().is_empty() { retry } else { message.trim() }.to_string())
+}
+
+fn copy_report(app: &App, report: &missing::Report) {
+    let mut text = format!("kind: {}\nday: {}\n", report.kind, report.day);
+    if let Some(note) = &report.note {
+        text.push_str(&format!("note: {note}\n"));
+    }
+    for fact in &report.facts {
+        text.push_str(&format!("{}: {}\n", fact.label, fact.value));
+    }
+    app.set_report(text.into());
+    app.invoke_put_on_clipboard();
+    app.set_report("".into());
+    app.set_copy_label("Copied".into());
+    let weak = app.as_weak();
+    COPY_AGAIN.with(|t| {
+        t.start(slint::TimerMode::SingleShot, COPIED, move || {
+            if let Some(app) = weak.upgrade() {
+                app.set_copy_label("".into());
+            }
+        })
     });
 }
 
