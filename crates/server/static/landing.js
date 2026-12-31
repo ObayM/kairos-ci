@@ -283,6 +283,7 @@ function pickOS(k) {
   $('#steps').innerHTML = `<li><div class="kb" aria-hidden="true">${o.open}</div><b>${o.what}</b><p>${o.how}</p></li><li><div class="kb" aria-hidden="true">${o.paste}</div><b>Paste the line</b><p>Copy the line above, paste it in and press Enter.</p></li><li><div class="kb"><a class="hc" href="${$('.bar-in').href}">Sign in with Hack Club</a></div><b>Sign in</b><p>Your browser opens to sign in. After that, the clock sits in your ${o.where} and you're all set.</p></li>`;
 }
 function initStrips() {
+  if (!document.documentElement.classList.contains('live')) return;
   for (const ul of $$('.strip ul')) {
     for (const li of [...ul.children]) { const c = li.cloneNode(true); c.setAttribute('aria-hidden', 'true'); ul.append(c); }
   }
