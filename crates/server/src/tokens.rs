@@ -357,12 +357,16 @@ fn model_rows(rows: &[&DayRow], priced: &Priced) -> Vec<TRow> {
         .filter(|s| s.1.n.total() > 0)
         .collect();
     list.sort_by(|a, b| b.1.cost.total_cmp(&a.1.cost).then(b.1.n.total().cmp(&a.1.n.total())).then(a.0.cmp(&b.0)));
-    let max = list.first().map_or(0.0, |s| s.1.cost);
+    // With no price on any of them the list is sorted by tokens, and so are the bars.
+    let by_cost = list.first().is_some_and(|s| s.1.cost > 0.0);
+    let size = |s: &Sum| if by_cost { s.cost } else { s.n.total() as f64 };
+    let max = list.first().map_or(0.0, |s| size(&s.1));
     list.into_iter()
         .take(12)
         .map(|(m, s, has)| {
             let info = priced.info.get(&m);
-            let mut facts = split(&s.n);
+            let mut facts = vec![("Tokens", count(s.n.total()))];
+            facts.extend(split(&s.n));
             if let Some(p) = priced.prices.get(&m) {
                 facts.push(("Price in / out", format!("{} / {} per 1M", per_million(p.input), per_million(p.output))));
             }
@@ -371,7 +375,7 @@ fn model_rows(rows: &[&DayRow], priced: &Priced) -> Vec<TRow> {
             TRow {
                 icon: info.and_then(|i| models::provider_icon(&i.provider)),
                 label: info.map_or_else(|| m.clone(), |i| i.name.clone()),
-                pct: pct(s.cost, max),
+                pct: pct(size(&s), max),
                 value: if has { money(s.cost) } else { "no price".into() },
                 by: info.map(|i| i.provider_name.clone()).unwrap_or_default(),
                 id: m,
@@ -477,6 +481,24 @@ mod tests {
 
     fn h(hour: i64, model: &str, input: u64) -> HourIn {
         HourIn { hour, harness: "claude-code".into(), model: model.into(), project: None, input, output: 1, cache_read: 0, cache_write: 0 }
+    }
+
+    #[test]
+    fn model_bars_show_cost_or_tokens_when_nothing_has_a_price() {
+        let row = |model: &str, input: i64| DayRow {
+            day: NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(),
+            harness: "opencode".into(),
+            model: model.into(),
+            n: Counts { input, ..Counts::default() },
+        };
+        let bars = |rows: &[DayRow], priced: &Priced| {
+            model_rows(&rows.iter().collect::<Vec<_>>(), priced).into_iter().map(|r| (r.id, r.pct, r.facts[0].1.clone())).collect::<Vec<_>>()
+        };
+        let mut priced = Priced { prices: HashMap::new(), info: HashMap::new() };
+        let free = [row("a", 1000), row("b", 4000)];
+        assert_eq!(bars(&free, &priced), [("b".into(), "100.0".into(), "4K".into()), ("a".into(), "25.0".into(), "1K".into())]);
+        priced.prices.insert("a".into(), Price { input: 1e-6, output: 0.0, cache_read: None, cache_write: None });
+        assert_eq!(bars(&free, &priced), [("a".into(), "100.0".into(), "1K".into()), ("b".into(), "0.0".into(), "4K".into())]);
     }
 
     #[test]
