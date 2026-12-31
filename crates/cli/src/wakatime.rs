@@ -37,8 +37,14 @@ pub fn release() -> Result<Option<String>> {
 
 fn say_released(released: Released) -> Option<String> {
     match released {
-        Released::Restored(p) => Some(format!("WakaTime editor plugins use your earlier settings again ({}).", p.display())),
-        Released::Untouched(p) => Some(format!("Left {} as it is: it no longer points at Kairos.", p.display())),
+        Released::Restored(p) => {
+            let to = wakatime::sends_to(&p).map(|host| format!(" and send to {host}")).unwrap_or_default();
+            Some(format!("WakaTime editor plugins use your earlier settings again{to} ({}).", p.display()))
+        }
+        Released::Untouched(p) => {
+            let to = wakatime::sends_to(&p).map(|host| format!(", it sends to {host}")).unwrap_or_default();
+            Some(format!("Left {} as it is: it no longer points at Kairos{to}.", p.display()))
+        }
         Released::NotTaken => None,
     }
 }
@@ -119,6 +125,27 @@ mod tests {
             changed(path, "Nov 22, 14:03", &[]),
             "/home/a/.wakatime.cfg was changed to send heartbeats elsewhere on Nov 22, 14:03. Kairos pointed it back."
         );
+    }
+
+    #[test]
+    fn turning_off_says_where_heartbeats_go_now() {
+        let path = std::env::temp_dir().join(format!("kairos-says-off-{}.cfg", std::process::id()));
+        let said = |text: &str, released: fn(PathBuf) -> Released| {
+            std::fs::write(&path, text).unwrap();
+            say_released(released(path.clone())).unwrap()
+        };
+        let cfg = path.display();
+        assert_eq!(
+            said("[settings]\napi_url = https://split.example/v1\napi_key = theirs\n", Released::Restored),
+            format!("WakaTime editor plugins use your earlier settings again and send to split.example ({cfg}).")
+        );
+        assert_eq!(said("[settings]\napi_key = theirs\n", Released::Restored), format!("WakaTime editor plugins use your earlier settings again and send to api.wakatime.com ({cfg})."));
+        assert_eq!(said("[settings]\ndebug = true\n", Released::Restored), format!("WakaTime editor plugins use your earlier settings again ({cfg})."));
+        assert_eq!(
+            said("[settings]\napi_url = https://split.example/v1\napi_key = theirs\n", Released::Untouched),
+            format!("Left {cfg} as it is: it no longer points at Kairos, it sends to split.example.")
+        );
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

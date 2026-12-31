@@ -143,7 +143,7 @@ pub fn add_missing() {
 }
 
 fn add_missing_in(data: &Path, home: &Path, find: impl FnOnce(&Path) -> Vec<Missing>) {
-    let _one = one_at_a_time(data);
+    let _one = one_at_a_time(data, || println!("Adding Hackatime's plugin to your editors, this can take a few minutes."));
     add(find(home), home, data, &|name, res| match res {
         Ok(()) => println!("Added Hackatime's plugin to {name}. It starts the next time you open it."),
         Err(e) => println!("Could not add Hackatime's plugin to {name}: {e:#}"),
@@ -151,11 +151,17 @@ fn add_missing_in(data: &Path, home: &Path, find: impl FnOnce(&Path) -> Vec<Miss
 }
 
 /// Install, `kairos hackatime` and the backfill are separate processes. One looks for editors and adds to them at a
-/// time, so nothing goes in twice and no record is lost.
-fn one_at_a_time(data: &Path) -> Option<fs::File> {
+/// time, so nothing goes in twice and no record is lost. `waiting` is called when another one is still at it.
+fn one_at_a_time(data: &Path, waiting: impl FnOnce()) -> Option<fs::File> {
     fs::create_dir_all(data).ok()?;
     let file = fs::File::options().create(true).truncate(false).write(true).open(data.join(ADDING)).ok()?;
-    file.lock().ok()?;
+    match file.try_lock() {
+        Err(fs::TryLockError::WouldBlock) => {
+            waiting();
+            file.lock().ok()?;
+        }
+        tried => tried.ok()?,
+    }
     Some(file)
 }
 
@@ -174,7 +180,7 @@ fn backfill_in(data: &Path, home: &Path, find: impl FnOnce(&Path) -> Vec<Missing
     if (state.done && state.flatpaks) || kairos_core::wakatime::state(data).is_none() {
         return true;
     }
-    let _one = one_at_a_time(data);
+    let _one = one_at_a_time(data, || {});
     let before = load(data);
     let missing: Vec<Missing> = find(home)
         .into_iter()
@@ -939,6 +945,19 @@ mod tests {
         });
         assert_eq!(fs::read_to_string(&log).unwrap(), format!("--install-extension {EXTENSION}\n"));
         assert_eq!(load(&data).len(), 1);
+    }
+
+    #[test]
+    fn only_a_wait_for_another_kairos_is_said() {
+        let t = Temp::new("waiting");
+        let first = one_at_a_time(&t.0, || panic!("nobody else is adding"));
+        let (tx, rx) = std::sync::mpsc::channel();
+        thread::scope(|s| {
+            let second = s.spawn(|| one_at_a_time(&t.0, move || tx.send(()).unwrap()));
+            rx.recv_timeout(Duration::from_secs(10)).expect("it says it waits");
+            drop(first);
+            assert!(second.join().unwrap().is_some());
+        });
     }
 
     #[test]
