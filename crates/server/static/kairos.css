@@ -700,6 +700,40 @@ section h2 {
   font-variant-numeric: tabular-nums;
 }
 
+.more {
+  margin: 14px 0 0;
+  font-size: 15px;
+}
+
+.plist .n {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.plist .pname,
+.plist .meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.plist .meta {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--soft);
+}
+
+.plist .meta a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.plist .fill {
+  display: flex;
+  height: 100%;
+}
+
 .devices {
   list-style: none;
   margin: 0;

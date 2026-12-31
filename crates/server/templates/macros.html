@@ -21,6 +21,7 @@
         </ul>
       {% endif %}
     </div>
+    {{ caller() }}
   </div>
 {% endmacro %}
 
@@ -46,7 +47,12 @@
   <nav class="seg" aria-label="Dates">
     <a href="{{ p.path }}?from={{ p.today }}&amp;to={{ p.today }}"{% if p.preset == "today" %} aria-current="true"{% endif %}>Today</a>
     <a href="{{ p.path }}?from={{ p.week }}&amp;to={{ p.today }}"{% if p.preset == "week" %} aria-current="true"{% endif %}>This week</a>
-    <a href="{{ p.path }}"{% if p.preset == "month" %} aria-current="true"{% endif %}>Last 30 days</a>
+    {% if p.all %}
+      <a href="{{ p.path }}?from={{ p.month }}&amp;to={{ p.today }}"{% if p.preset == "month" %} aria-current="true"{% endif %}>Last 30 days</a>
+      <a href="{{ p.path }}"{% if p.preset == "all" %} aria-current="true"{% endif %}>All time</a>
+    {% else %}
+      <a href="{{ p.path }}"{% if p.preset == "month" %} aria-current="true"{% endif %}>Last 30 days</a>
+    {% endif %}
   </nav>
   <p class="total"><b>{{ p.total }}</b> focus time</p>
   <div class="cal px" id="cal" role="dialog" aria-label="Pick dates" hidden>

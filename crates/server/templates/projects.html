@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+
+{% block head %}
+  <div class="head">
+    <div>
+      <h1>Projects</h1>
+      <p class="sub">Your focus time on each project</p>
+    </div>
+  </div>
+{% endblock %}
+
+{% block body %}
+  {% call m::picker(picker) %}{% endcall %}
+  <div class="boxes" id="boxes">
+    <section>
+      <div class="card px">
+        {% if items.is_empty() %}
+          <p class="muted">Nothing here yet.</p>
+        {% else %}
+          <ul class="rows plist">
+            {% for p in items %}
+              <li>
+                <span class="n">
+                  <span class="pname" title="{{ p.label }}">{% if let Some(h) = p.href %}<a href="{{ h }}">{{ p.label }}</a>{% else %}{{ p.label }}{% endif %}</span>
+                  <span class="meta">Last active {{ p.last }}{% if let Some((url, host)) = p.repo %} · <a href="{{ url }}" rel="noopener noreferrer nofollow">{{ host }}</a>{% endif %}</span>
+                </span><span class="bar"><span class="fill" style="width:{{ p.pct }}%">
+                  {%- for s in p.segs %}<b style="flex:{{ s.grow }} 1 0;--c:{{ s.color }}" title="{{ s.title }}"></b>{% endfor -%}
+                </span></span><span class="t">{{ p.time }}</span>
+              </li>
+            {% endfor %}
+          </ul>
+          <p class="legend">{% for (label, color) in legend %}<span><i style="background:{{ color }}"></i>{{ label }}</span>{% endfor %}</p>
+        {% endif %}
+      </div>
+    </section>
+  </div>
+{% endblock %}
+
+{% block scripts %}
+  <script src="{{ base.dash_js }}" nonce="{{ base.nonce }}"></script>
+{% endblock %}
