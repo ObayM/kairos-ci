@@ -92,9 +92,10 @@ canvas { display: block; }
 .pxb.quiet svg { width: 14px; fill: currentColor; shape-rendering: crispEdges; }
 .fine-print { margin-top: 16px; font-size: 15px; color: var(--soft); }
 .hero-app { margin: 0; position: relative; }
-.hero-win { background: var(--paper); box-shadow: 0 0 0 1px #1d163330, 0 24px 60px #3a33a32e; }
+.hero-win { background: var(--paper) url(/static/day.webp) bottom center/100% auto no-repeat; box-shadow: 0 0 0 1px #1d163330, 0 24px 60px #3a33a32e; }
 .hero-win .win-bar { height: 32px; }
-.hero-win video { display: block; width: 100%; height: auto; background: url(/static/day.webp) center/cover; }
+.hero-win video { display: block; width: 100%; height: auto; }
+.no-js .hero-win video { visibility: hidden; }
 .hero-panel { display: none; }
 .again { position: absolute; right: 0; top: calc(100% + 8px); font-weight: 600; font-size: 15px; color: var(--dusk); min-height: 32px; }
 .again:hover { text-decoration: underline; text-underline-offset: 3px; }
