@@ -86,6 +86,27 @@ async fn a_project_page_shows_the_numbers_commits_and_links() {
 }
 
 #[tokio::test]
+async fn agents_in_two_projects_at_once_count_in_full_on_both() {
+    let app = TestApp::new().await;
+    let mut ada = app.browser();
+    let (_, uid) = project_user(&app, &mut ada).await;
+    let start = now() - 9000.0;
+    app.exec(&format!(
+        "DELETE FROM agent_spans;
+         INSERT INTO projects (user_id, id, first_seen, last_seen) VALUES ({uid}, 'ada/api', 0, 0), ({uid}, 'old-api', 0, 0);
+         INSERT INTO project_aliases (user_id, alias, canonical) VALUES ({uid}, 'old-api', 'ada/api');
+         INSERT INTO agent_spans (device_id, user_id, start_ts, end_ts, project) SELECT d.id, {uid}, s, e, p
+         FROM devices d, (VALUES ({start}, {start} + 3600, 'ada/site'), ({start} + 600, {start} + 3000, 'ada/api'), ({start} + 3000, {start} + 4200, 'old-api')) v(s, e, p)",
+    ))
+    .await;
+    for project in ["ada/site", "ada/api"] {
+        let page = ada.get(&format!("/@ada/p/{project}")).await;
+        assert!(page.body.contains("<span>Agents ran</span><b>1h</b>"), "{project}: {}", page.body);
+    }
+    app.finish().await;
+}
+
+#[tokio::test]
 async fn owners_see_how_long_they_worked_on_each_file() {
     let app = TestApp::new().await;
     let mut ada = app.browser();
