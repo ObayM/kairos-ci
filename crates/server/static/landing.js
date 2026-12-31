@@ -87,7 +87,10 @@ function build() {
   footGeo = { ...fs, n: fs.cells.length, cell: fs.words[0].cell };
 
   /* The scene: cloud, clock, columns, the clock in the app. */
-  const day = DAYS.agent, bar = 48, size2 = tall ? Math.min(W - 24, H * .56) : Math.min(H - bar - 60, W * .52);
+  const day = DAYS.agent, bar = 48, caption = $('#cap-c');
+  const size2 = tall
+    ? Math.min(W - 24, H * .56, Math.max(180, H - caption.offsetTop - caption.offsetHeight - 44))
+    : Math.min(H - bar - 60, W * .52);
   Scene.clock = tall ? { x: W / 2, y: H - size2 / 2 - 24, d: size2 } : { x: W - size2 / 2 - Math.max(24, W * .045), y: bar + (H - bar) / 2, d: size2 };
   const ck = Scene.clock;
   const el = $('#clock');
@@ -302,7 +305,6 @@ const First = {
     const v = $('#hero-day'), again = $('#again'), dlg = $('#video'), film = $('video', dlg);
     if (live() && v.offsetWidth) {
       v.src = v.dataset.src;
-      v.removeAttribute('poster');
       setTimeout(() => v.play().catch(() => {}), 1500);
     }
     v.onended = () => { again.hidden = false; };

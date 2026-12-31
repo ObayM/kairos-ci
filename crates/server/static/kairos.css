@@ -1937,68 +1937,6 @@ p code {
   overflow-wrap: anywhere;
 }
 
-.tl .row {
-  display: grid;
-  grid-template-columns: 100px minmax(0,1fr) 64px;
-  gap: 14px;
-  align-items: center;
-}
-
-.tl .hours {
-  position: relative;
-  height: 14px;
-  font: 400 12px/1 'IBM Plex Mono',monospace;
-  color: var(--soft);
-}
-
-.tl .hours i {
-  position: absolute;
-  top: 0;
-  font-style: normal;
-  transform: translateX(-50%);
-}
-
-.tl .hours i:first-child {
-  transform: none;
-}
-
-.tl .hours i:last-child {
-  transform: translateX(-100%);
-}
-
-.tl .day,
-.tl details {
-  border-top: 2px dotted var(--line);
-}
-
-.tl .day,
-.tl summary {
-  padding: 7px 0;
-}
-
-.tl summary {
-  cursor: pointer;
-  list-style: none;
-}
-
-.tl summary::-webkit-details-marker {
-  display: none;
-}
-
-.tl .spans {
-  padding: 6px 0 18px;
-  overflow-x: auto;
-}
-
-.tl .spans td {
-  white-space: nowrap;
-}
-
-.tl .spans h3 {
-  font-size: 17px;
-  margin: 16px 0 4px;
-}
-
 .strip {
   position: relative;
   display: block;
@@ -2060,16 +1998,6 @@ p code {
   .filter .btn,
   .form.split .btn {
     justify-self: start;
-  }
-
-  .tl .row {
-    grid-template-columns: minmax(0,1fr) auto;
-    gap: 6px 12px;
-  }
-
-  .tl .strip {
-    grid-column: 1/-1;
-    grid-row: 2;
   }
 }
 

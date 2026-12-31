@@ -129,12 +129,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn stylesheets_point_at_hashed_fonts() {
+    fn stylesheets_point_at_hashed_assets() {
         let css = &assets().files[url("fonts.css")].bytes;
         let css = String::from_utf8_lossy(css);
         assert!(css.contains(url("fonts/funnel-sans.woff2")), "{css}");
         assert!(!css.contains("/static/fonts/funnel-sans.woff2)"));
         assert!(url("kairos.css").starts_with("/static/kairos."));
+        let landing = String::from_utf8_lossy(&assets().files[url("landing.css")].bytes);
+        assert!(landing.contains(url("day.webp")));
     }
 
     #[tokio::test]

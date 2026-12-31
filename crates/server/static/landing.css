@@ -94,7 +94,7 @@ canvas { display: block; }
 .hero-app { margin: 0; position: relative; }
 .hero-win { background: var(--paper); box-shadow: 0 0 0 1px #1d163330, 0 24px 60px #3a33a32e; }
 .hero-win .win-bar { height: 32px; }
-.hero-win video { display: block; width: 100%; height: auto; }
+.hero-win video { display: block; width: 100%; height: auto; background: url(/static/day.webp) center/cover; }
 .hero-panel { display: none; }
 .again { position: absolute; right: 0; top: calc(100% + 8px); font-weight: 600; font-size: 15px; color: var(--dusk); min-height: 32px; }
 .again:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -434,10 +434,11 @@ h1 { font: 700 var(--h1, 9.4vw)/1.04 var(--head); letter-spacing: 0; color: var(
 }
 
 .testmode { background: var(--typing); text-align: center; font-size: 14px; font-weight: 600; padding: 8px 16px; }
-.no-js .tray, .no-js #watch, .no-js .cap-b, .no-js .bars, .no-js .seg, .no-js .win,
+.no-js .demo-note, .no-js .tray, .no-js #watch, .no-js .cap-b, .no-js .bars, .no-js .seg, .no-js .win,
 .no-js #open-panel, .no-js .studio-h, .no-js .studio-g, .no-js .moment p span:first-child,
 .no-js .os, .no-js #os-p, html:not(.no-js) #commands { display: none; }
 .no-js #commands p { margin: 20px 0 8px; }
 @media (min-width: 1001px) and (orientation: landscape) {
-  .no-js h1 { --h1: 6.4vw; }
+  #h1 { --h1: 6.4vw; }
+  .live .cap-c { max-width: min(480px, 37vw); }
 }
