@@ -119,7 +119,7 @@ function strip(canvas, s, ran, step) {
 }
 const stack = (work, total = sum(work)) => `<div class="stack" aria-hidden="true">${Object.entries(work).filter((e) => e[1]).map(([k, v]) => `<i style="flex:${v / total};background:${color(k)}"></i>`).join('')}</div>`;
 const byKind = (work) => Object.keys(KINDS).filter((k) => work[k]).map((k) => [k, work[k]]);
-const kindRows = (work, ran, f = mins) => `<ul class="kinds">${byKind(work).map(([k, v]) => `<li><i style="background:${color(k)}"></i>${KINDS[k].name}<b>${f(v)}</b></li>`).join('')}${ran ? `<li class="ran"><i class="ag" style="background:${PAL[7]}"></i>Agents ran<b>${f(ran)}</b></li>` : ''}</ul>`;
+const kindRows = (work, ran, f = mins) => `<ul class="kinds">${byKind(work).map(([k, v]) => `<li><i style="background:${color(k)}"></i>${KINDS[k].name}<b>${f(v)}</b></li>`).join('')}${ran ? `<li class="ran"><i class="ag" style="background:${PAL[7]}"></i>Your agents ran<b>${f(ran)}</b></li>` : ''}</ul>`;
 
 // Pictures of the drawing app. One is kept per step, the way Frames keeps one every 30 seconds.
 const Film = {

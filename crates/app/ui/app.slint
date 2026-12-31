@@ -94,7 +94,7 @@ component Kinds inherits HorizontalLayout {
         if root.today && col == (root.kinds.length == 0 ? 0 : 1): HorizontalLayout {
             height: 39px; spacing: 11px;
             VerticalLayout { alignment: center; Rectangle { width: 11px; height: 4px; background: Look.agent; } }
-            Text { text: "Agents ran"; color: Look.soft; vertical-alignment: center; horizontal-stretch: 1; }
+            Text { text: "Your agents ran"; color: Look.soft; vertical-alignment: center; horizontal-stretch: 1; }
             Text { text: root.agents; color: Look.soft; font-weight: 600; vertical-alignment: center; }
         }
     }

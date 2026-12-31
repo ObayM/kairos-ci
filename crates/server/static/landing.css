@@ -405,6 +405,8 @@ h1 { font: 700 var(--h1, 9.4vw)/1.04 var(--head); letter-spacing: 0; color: var(
   .wdial { max-width: 210px; margin: 0 auto; }
   .kinds, .of-week .kinds { columns: 2; column-gap: 18px; }
   .kinds li, .of-week .kinds li { font-size: 14px; gap: 8px; white-space: nowrap; min-height: 29px; }
+  .kinds li.ran { column-span: all; }
+  .kinds li.ran b { margin-left: 0; }
   .of-frames button { justify-self: start; }
   .sess { grid-template-columns: 1fr auto; padding: 12px 14px; }
   .sess time { grid-column: 1 / -1; }
