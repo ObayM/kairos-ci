@@ -81,13 +81,13 @@ component Kinds inherits HorizontalLayout {
     in property <string> agents;
     private property <bool> today: root.agents != "";
     private property <int> rows: root.today ? ceil((root.kinds.length + 1) / 2) : root.kinds.length;
-    spacing: root.width < 520px ? 24px : 44px;
+    spacing: 36px;
     for col in (root.today ? 2 : 1): VerticalLayout {
         alignment: start; preferred-width: 0px; horizontal-stretch: 1;
         for row in min(root.rows, root.kinds.length - col * root.rows): HorizontalLayout {
             property <KindRow> k: root.kinds[col * root.rows + row];
             height: root.today ? 39px : 30px; spacing: 11px;
-            VerticalLayout { alignment: center; Rectangle { width: 11px; height: 11px; background: parent.parent.k.color; } }
+            VerticalLayout { alignment: center; Rectangle { width: 11px; height: 11px; background: root.kinds[col * root.rows + row].color; } }
             Text { text: parent.k.label; color: Look.ink; vertical-alignment: center; horizontal-stretch: 1; }
             Text { text: parent.k.time; color: Look.ink; font-weight: 600; vertical-alignment: center; }
         }
@@ -887,8 +887,8 @@ export component App inherits Window {
     changed large-height => { root.viewer-sized(); }
     changed sent => { if (root.sent) { scroll.content-y = 0; } }
     changed tab => { scroll.content-y = 0; }
-    private property <length> bottom: min(0px, scroll.visible-height - scroll.content-height);
-    changed bottom => { scroll.content-y = max(root.bottom, scroll.content-y); }
+    private property <length> scroll-limit: min(0px, scroll.visible-height - scroll.content-height);
+    changed scroll-limit => { scroll.content-y = max(root.scroll-limit, scroll.content-y); }
     changed has-frames => { if (!root.has-frames && root.tab == 4) { root.close-viewer(); root.tab = 0; } }
     callback hover(int);
     callback step-day(int);
@@ -906,6 +906,7 @@ export component App inherits Window {
 
     report := TextInput { visible: false; single-line: false; read-only: true; text: root.report; }
     HorizontalLayout {
+        x: 0; y: 0; width: root.width; height: root.height;
         visible: !root.viewing;
         Rectangle {
             width: 84px; background: Look.field;
