@@ -37,3 +37,30 @@ pub fn stay_off_the_dock() {
     // SAFETY: only reads the two numbers.
     unsafe { TransformProcessType(&THIS_PROCESS, UI_ELEMENT) };
 }
+
+/// Round corners for a window without a frame, which macOS leaves square.
+pub fn round(w: &slint::winit_030::winit::window::Window) {
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+    use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    let Ok(RawWindowHandle::AppKit(h)) = w.window_handle().map(|h| h.as_raw()) else { return };
+    let view: *mut AnyObject = h.ns_view.as_ptr().cast();
+    // SAFETY: the view is alive while its window is, this runs on the main thread, and messages to nil do nothing.
+    unsafe {
+        let window: *mut AnyObject = msg_send![view, window];
+        let clear: *mut AnyObject = msg_send![class!(NSColor), clearColor];
+        let _: () = msg_send![window, setOpaque: false];
+        let _: () = msg_send![window, setBackgroundColor: clear];
+        // The picture is in a layer of its own. AppKit resets the corners of the view's own layer.
+        let layer: *mut AnyObject = msg_send![view, layer];
+        let inside: *mut AnyObject = msg_send![layer, sublayers];
+        let n: usize = msg_send![inside, count];
+        for i in 0..n {
+            let picture: *mut AnyObject = msg_send![inside, objectAtIndex: i];
+            let _: () = msg_send![picture, setCornerRadius: 12.0f64];
+            let _: () = msg_send![picture, setMasksToBounds: true];
+        }
+        let _: () = msg_send![window, invalidateShadow];
+    }
+}

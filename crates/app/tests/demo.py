@@ -34,6 +34,13 @@ last=plan[-1][0]+plan[-1][1]; shift=nowm-last+3
 for i,(s,n,p,h,st) in enumerate(plan):
     if s+shift>=0: session(T,s+shift,n,p,h,11+i,st)
 for i,(dd,s,n,p,h,st) in enumerate([(6,840,95,W,None,'editor'),(5,600,140,P,'claude-code','agent'),(5,900,45,B,'codex','agent'),(4,700,125,P,'opencode','agent'),(3,660,150,B,'codex','agent'),(3,1000,50,W,None,'editor'),(1,630,190,P,'claude-code','agent')]): session(d(dd),s,n,p,h,50+i,st)
+# Yesterday has all nine kinds.
+t=lambda seconds:D.datetime.combine(d(1),D.time(16))+D.timedelta(seconds=seconds)
+for at,kind in [(0,'terminal'),(150,'other'),(170,'terminal'),(190,'other'),(210,'terminal'),(300,'making'),(360,'other')]:
+    add(t(at),'focus',P if kind!='other' else None,**{'class':kind})
+for at in (60,120,300,360): add(t(at),'present',input='fffffffffffffff')
+for at in (330,360): add(t(at),'frame',P,app='krita',front=30,picture=str(at),change=.2)
+add(t(900),'prompt',P,'codex',words=58,pasted=False,session='phone',sent_from='phone')
 ev.sort(key=lambda e:e['ts']); by={}
 for e in ev:
     if e['ts']<=now.timestamp()+90: by.setdefault(D.date.fromtimestamp(e['ts']),[]).append(e)

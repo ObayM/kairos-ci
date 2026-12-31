@@ -5,7 +5,6 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
@@ -196,13 +195,10 @@ fn why(blocked: Option<Blocked>, mac: bool) -> [&'static str; 3] {
 
 /// macOS puts up its question only the first time, so after that the button opens the place to turn it on.
 fn allow(app: &App) {
-    static ASKED: AtomicBool = AtomicBool::new(false);
     let weak = app.as_weak();
     thread::spawn(move || {
-        if ASKED.swap(true, Ordering::Relaxed) {
+        if let Ok(false) = Frames::new().and_then(|f| f.ask_access()) {
             let _ = std::process::Command::new("open").arg("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture").status();
-        } else if Frames::new().and_then(|f| f.ask_access()).is_err() {
-            ASKED.store(false, Ordering::Relaxed);
         }
         load(weak);
     });
@@ -305,10 +301,6 @@ fn show(app: &App, (days, day, shown): Loaded) {
         s.grid = Grid::default();
     });
     app.set_frames_count(pictures as i32);
-    with(|s| {
-        app.set_frames_apps(s.shown.frames.iter().map(|f| &f.app).collect::<HashSet<_>>().len() as i32);
-        app.set_frames_shared(s.pictures().filter(|(f, _)| f.shared).count() as i32);
-    });
     if projects != before {
         let all: Vec<Option<&str>> = projects.iter().map(|p| Some(p.as_str())).collect();
         let chosen = usize::try_from(app.get_chosen_project()).ok();
@@ -442,9 +434,11 @@ fn draw_grid(app: &App) {
     }
     let top = app.get_frames_top();
     let (from, to) = (top - AHEAD, top + height + AHEAD);
+    // From the window, not from what the bar leaves of it: a pick in between two clicks may not change the elements.
+    let most = app.window().size().height as f32 / scale + 2.0 * AHEAD;
     with(|s| {
         let projects: Vec<Option<&str>> = s.runs.iter().map(|r| s.shown.frames[r.start].project.as_deref()).collect();
-        let (most_cells, most_runs) = s.grid.most_in(to - from);
+        let (most_cells, most_runs) = s.grid.most_in(most);
         let near = s.grid.cells_in(from, to);
         let size = Size::Fill((s.grid.cell.0 * scale).round() as u32, (s.grid.cell.1 * scale).round() as u32);
 

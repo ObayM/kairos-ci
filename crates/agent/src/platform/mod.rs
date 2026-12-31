@@ -90,8 +90,8 @@ pub fn preflight_in_child() -> bool {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn request_capture_access() -> CaptureAccess {
-    CaptureAccess::Allowed
+pub fn request_capture_access() -> (CaptureAccess, bool) {
+    (CaptureAccess::Allowed, false)
 }
 
 /// Turns idle-time readings into the instant of the newest input, once for each reading that shows new input.
