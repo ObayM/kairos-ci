@@ -27,6 +27,8 @@ Kairos splits every session into **focus time** (you actually working) and **age
 
 - **Focus time vs. agent time**: counts prompting, reading replies, editing code, terminal, and testing separately from unattended agent runs.
 - **Works with your AI tools**: reads session logs from Claude Code, Codex, Cursor, GitHub Copilot, Antigravity, Gemini CLI, Cline, Roo Code, Kilo, opencode, T3 Code, Amp, Freebuff, Qwen Code, Pi, Hermes Agent, and fx, plus any editor or terminal.
+- **Desktop app**: sits in your tray or menu bar with a quick panel for today's time, plus a full window for your day, week, Frames, and settings.
+- **Frames (opt-in)**: keeps a small picture of your art, 3D, or PCB app every 30 seconds while you use it, stored on your device unless you share a project.
 
 > [!TIP]
 > **Already using Hackatime/WakaTime?** You don't need to switch, Editor heartbeats pass through Kairos and get forwarded right back to Hackatime (or wherever they went before) so you can use both just fine!
@@ -46,6 +48,8 @@ irm https://kairos.hackclub.com/install.ps1 | iex
 curl -fsSL https://kairos.hackclub.com/install.sh | sh
 ```
 
+`kairos uninstall` removes it again and keeps your local data.
+
 ## How it works
 
 `kairosd` is a tiny Rust daemon that watches local coding signals: AI tool logs, WakaTime/Hackatime editor heartbeats, terminal activity, and optional `localhost` browser testing. It syncs only the metadata needed to add up your hours, keeping active focus time separate from unattended agent runs.
@@ -56,11 +60,7 @@ Running a Hack Club program (e.g a YSWS) or building an app that reads coding ti
 
 ## Privacy
 
-Kairos is built by privacy nerds, so we care a lot about keeping your stuff on your machine. The only things sent to the server are the bare minimum to add up your hours: timestamps, counts, project names, in-project file paths, and the names of supported AI apps you use, + country/ISP on uploads and optional token/model counts if you enable token stats. Your code, prompts, AI replies, window titles, URLs, and keystrokes never leave your computer, and Kairos never takes screenshots. If you haven't had a coding app open for a few minutes, it stops checking whether you're at your computer until you open one again.
-
-- `kairos exclude <folder>` ignores a folder completely.
-- `kairos pause [30m|1h|2h|tomorrow]` / `kairos resume` pauses and resumes tracking anytime.
-- `kairos uninstall` removes Kairos (and only the plugins it installed) while keeping your local data.
+Your code, prompts, AI replies, and the sites you visit never leave your device. Kairos only sends what it needs to add up your hours. The [privacy policy](https://kairos.hackclub.com/privacy) lists all of it, and why it's needed.
 
 ## Agents on a server (beta)
 
