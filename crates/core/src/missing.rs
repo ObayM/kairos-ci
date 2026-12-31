@@ -28,8 +28,8 @@ impl Report {
             if note.chars().count() > 1000 {
                 return Err("Shorten your note to 1,000 characters or fewer.");
             }
-            if note.chars().any(char::is_control) {
-                return Err("Keep your note on one line without tabs or control characters.");
+            if note.chars().any(|c| c.is_control() && c != '\n') {
+                return Err("Keep tabs and control characters out of your note.");
             }
         }
         if self.facts.len() > 20 {

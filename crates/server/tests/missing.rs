@@ -57,7 +57,7 @@ async fn checks_each_field_and_the_body_size() {
         ("day", json!((today + Days::new(1)).to_string())),
         ("day", json!((today - Days::new(31)).to_string())),
         ("note", json!("é".repeat(1001))),
-        ("note", json!("a\nb")),
+        ("note", json!("a\tb")),
         ("facts", json!(vec![fact.clone(); 21])),
         ("facts", json!([{"label": "x".repeat(33), "value": "y"}])),
         ("facts", json!([{"label": "x", "value": "y".repeat(1025)}])),
@@ -71,7 +71,7 @@ async fn checks_each_field_and_the_body_size() {
     let mut body = report();
     body["note"] = json!("x".repeat(16 * 1024));
     assert_eq!(send(&app, &token, body.clone()).await, StatusCode::PAYLOAD_TOO_LARGE);
-    body["note"] = json!("é".repeat(1000));
+    body["note"] = json!("é\n".repeat(500));
     body["day"] = json!((today - Days::new(30)).to_string());
     body["facts"] = json!(vec![fact; 20]);
     body["facts"][0] = json!({"label": "x".repeat(32), "value": "y".repeat(1024)});

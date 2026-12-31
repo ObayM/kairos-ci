@@ -169,6 +169,10 @@ pub fn command(args: &[String]) -> Result<()> {
         [] => {}
         _ => bail!("usage: kairos missing [--json | --send]"),
     }
+    let facts = preview();
+    if facts.iter().any(|f| f.label == "from" && f.value == "signed out") {
+        bail!("Sign in first with kairos login.");
+    }
     let kind = match ask("What looks wrong?   1 time is missing   2 too much time   3 wrong project   4 something else\n> ")?.trim() {
         "1" => "missing",
         "2" => "too_much",
@@ -180,14 +184,11 @@ pub fn command(args: &[String]) -> Result<()> {
     let today = Local::now().date_naive();
     let day = if day.is_empty() { today.to_string() } else { day };
     let note = ask("What were you doing? (optional)\n> ")?;
-    let report = Report { kind: kind.into(), day, note: (!note.is_empty()).then_some(note), facts: preview() };
+    let report = Report { kind: kind.into(), day, note: (!note.is_empty()).then_some(note), facts };
     report.validate(today).map_err(|e| anyhow!(e))?;
     println!("\nSent with your answers:");
     for fact in &report.facts {
         println!("  {:<11}{}", fact.label, fact.value);
-    }
-    if report.facts.iter().any(|f| f.label == "from" && f.value == "signed out") {
-        bail!("Sign in first with kairos login.");
     }
     if matches!(ask("Send it? [y/N] ")?.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
         send(serde_json::to_vec(&report)?)?;

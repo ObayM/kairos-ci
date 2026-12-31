@@ -56,8 +56,6 @@ Running a Hack Club program (e.g a YSWS) or building an app that reads coding ti
 
 ## Privacy
 
-If you press Send in Something missing? or confirm a report in `kairos missing`, reviewers get the day, what looks wrong, your optional note and the facts you saw. Those include your username, Kairos version, system and architecture, window and input support, AI tools and unreadable counts, upload status and a short list of problems. Leave anything private out of your note.
-
 Kairos is built by privacy nerds, so we care a lot about keeping your stuff on your machine. The only things sent to the server are the bare minimum to add up your hours: timestamps, counts, project names, in-project file paths, and the names of supported AI apps you use, + country/ISP on uploads and optional token/model counts if you enable token stats. Your code, prompts, AI replies, window titles, URLs, and keystrokes never leave your computer, and Kairos never takes screenshots. If you haven't had a coding app open for a few minutes, it stops checking whether you're at your computer until you open one again.
 
 - `kairos exclude <folder>` ignores a folder completely.
