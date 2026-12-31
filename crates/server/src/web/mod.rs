@@ -8,6 +8,7 @@ pub mod hackatime_sync;
 pub mod leaderboards;
 pub mod pages;
 pub mod project;
+pub mod projects;
 pub mod settings;
 pub mod timelapse;
 

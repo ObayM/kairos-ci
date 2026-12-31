@@ -13,7 +13,9 @@
 {% endif %}
 <div class="boxes" id="boxes">
   <section class="grid2">
-    {% call m::rows("Projects", summary.projects) %}{% endcall %}
+    {% call m::rows("Projects", summary.projects) %}
+      {%- if let Some(h) = summary.all_projects %}<p class="more"><a href="{{ h }}">All projects</a></p>{% endif -%}
+    {% endcall %}
     {% call m::rows("Kind of work", summary.classes) %}{% endcall %}
   </section>
   {% if tools.is_some() || !summary.languages.is_empty() %}
