@@ -1,6 +1,6 @@
 :root {
   color-scheme: light;
-  --air: #d9dcf4; --paper: #f5f5f8; --card: #fff; --line: #dddbe8; --tint: #ecebf3; --ink: #1d1633; --soft: #57536b; --dusk: #3a33a3;
+  --paper: #f5f5f8; --card: #fff; --line: #dddbe8; --tint: #ecebf3; --ink: #1d1633; --soft: #57536b; --dusk: #3a33a3;
   --typing: #ffd166; --reading: #6ee7c8; --editing: #ff8fab; --testing: #8fd3ff; --bridging: #a8e6a3; --making: #e9a6f0; --agent: #a297f5;
   --head: 'Funnel Display', system-ui, sans-serif; --mono: 'IBM Plex Mono', ui-monospace, monospace;
   --bar: 76px; --side: clamp(16px, 3.4vw, 56px);
@@ -17,7 +17,6 @@ button { cursor: pointer; background: none; border: 0; padding: 0; }
 canvas { display: block; }
 [hidden] { display: none !important; }
 :focus-visible { outline: 3px solid var(--agent); outline-offset: 3px; }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .skip { position: fixed; z-index: 40; top: -60px; left: 12px; background: var(--ink); color: #fff; padding: 10px 16px; }
 .skip:focus { top: 8px; }
 .wrap { max-width: 1240px; margin: 0 auto; padding: 0 var(--side); }
