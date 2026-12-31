@@ -40,7 +40,7 @@ pub struct Page {
     hosts: [String; 2],
     origins: [String; 2],
     msgs: Sender<Msg>,
-    request_access: fn() -> crate::platform::CaptureAccess,
+    request_access: fn() -> (crate::platform::CaptureAccess, bool),
 }
 
 static URL: Mutex<Option<String>> = Mutex::new(None);
@@ -169,7 +169,10 @@ pub fn answer(p: &Page, method: &str, path: &str, host: Option<&str>, origin: Op
         ("GET", "days") => Answer::json(200, &days(&p.dir)),
         ("GET", "skipped") => Answer::json(200, &json!({ "file": super::skipped(now()) })),
         ("GET", "state") => Answer::json(200, &json!({ "on": super::on(), "access": crate::platform::capture_access() })),
-        ("POST", "request-access") => Answer::json(200, &json!({ "access": (p.request_access)() })),
+        ("POST", "request-access") => {
+            let (access, asked) = (p.request_access)();
+            Answer::json(200, &json!({ "access": access, "asked": asked }))
+        }
         ("GET", r) if r.starts_with("day/") => match valid_day(&r[4..]) {
             Some(d) => Answer::json(200, &day(&p.dir, d)),
             None => Answer::error(404, "no such day"),
@@ -428,7 +431,7 @@ mod tests {
             hosts: ["127.0.0.1:9".into(), "localhost:9".into()],
             origins: ["http://127.0.0.1:9".into(), "http://localhost:9".into()],
             msgs: tx,
-            request_access: || crate::platform::CaptureAccess::Denied,
+            request_access: || (crate::platform::CaptureAccess::Denied, true),
         };
         (p, rx)
     }
@@ -691,7 +694,7 @@ mod tests {
         assert_eq!(answer(&p, "POST", "/frames/nope/request-access", Some("127.0.0.1:9"), Some("http://127.0.0.1:9"), b"").status, 404);
         let req = post(&p, "request-access", "");
         assert_eq!(req.status, 200);
-        assert_eq!(json_of(&req), json!({ "access": "denied" }));
+        assert_eq!(json_of(&req), json!({ "access": "denied", "asked": true }));
         crate::frames::set(&dir, None);
         fs::remove_dir_all(&dir).unwrap();
     }

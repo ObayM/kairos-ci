@@ -17,7 +17,7 @@ struct Seen {
     at: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     link: Option<String>,
-    /// Who was signed in when `link` was reported, empty for nobody. None from before 0.1.68.
+    /// Who was signed in when `link` was reported, empty for nobody. None from before 0.2.0.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     account: Option<String>,
     /// The ids it had before that the log doesn't say yet are this one.

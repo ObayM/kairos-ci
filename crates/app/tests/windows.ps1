@@ -75,7 +75,9 @@ $school = (New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\school").FullNa
 $site = Start-Process python crates\app\tests\signin.py -PassThru -WindowStyle Hidden
 $p = Start-Process bin\kairos-app.exe -PassThru; Start-Sleep 5
 Press 'Settings' 2; Shot 'settings'
-Press 'Add a folder' 3; Shot 'folder-window'
+Press 'Add a folder' 3
+for ($i = 0; $i -lt 40 -and [System.Windows.Automation.AutomationElement]::FocusedElement.Current.Name -ne 'Folder:'; $i++) { Start-Sleep -Milliseconds 500 }
+Shot 'folder-window'
 # Typed, the dialog completes it into another path.
 Set-Clipboard $school; [System.Windows.Forms.SendKeys]::SendWait('^v'); Start-Sleep 1; 1..2 | ForEach-Object { [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 2 }; Shot 'folder'
 Is 'skips the folder' (Folders) $school

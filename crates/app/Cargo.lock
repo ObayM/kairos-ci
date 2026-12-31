@@ -2616,6 +2616,7 @@ dependencies = [
  "fontique",
  "image",
  "kairos-core",
+ "objc2 0.6.5",
  "reqwest",
  "rfd",
  "serde",
@@ -2625,6 +2626,7 @@ dependencies = [
  "tempfile",
  "windows-sys 0.61.2",
  "winresource",
+ "x11rb",
 ]
 
 [[package]]

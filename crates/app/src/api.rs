@@ -197,9 +197,15 @@ impl Frames {
         self.answer(self.http.get(format!("{}state", self.page))).map(|a: Access| a.access)
     }
 
-    /// Has macOS ask the person, which it does once.
-    pub fn ask_access(&self) -> Result<Option<Blocked>> {
-        self.answer(self.http.post(format!("{}request-access", self.page)).json(&serde_json::json!({}))).map(|a: Access| a.access)
+    /// Has macOS ask the person, which it does once. False when it's still a no and macOS didn't ask now.
+    pub fn ask_access(&self) -> Result<bool> {
+        #[derive(Deserialize)]
+        struct Asked {
+            asked: bool,
+            #[serde(flatten)]
+            now: Access,
+        }
+        self.answer(self.http.post(format!("{}request-access", self.page)).json(&serde_json::json!({}))).map(|a: Asked| a.asked || a.now.access.is_none())
     }
 
     pub fn delete(&self, day: NaiveDate, picture: &str) -> Result<()> {
