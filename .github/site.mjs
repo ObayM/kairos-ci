@@ -6,7 +6,7 @@ const url = process.env.PUBLIC_URL;
 const errors = [];
 const check = (ok, msg) => { if (!ok) { console.error(msg); errors.push(msg); } };
 async function visit(width, height, path, opts={}, prepare=async()=>{}) {
-  const p = await browser.newPage({viewport:{width,height},isMobile:width<600,hasTouch:width<600,deviceScaleFactor:width<600?2:1,...opts});
+  const p = await browser.newPage({viewport:{width,height},isMobile:width<600,hasTouch:width<600,deviceScaleFactor:width<600 && !path.includes("privacy") && !Object.keys(opts).length?2:1,...opts});
   p.setDefaultTimeout(10000);
   const ref = path.startsWith('file:');
   p.film = [];
@@ -57,6 +57,11 @@ for(const [w,h] of [[1440,900],[1024,768],[390,844],[360,640]]) {
         await p.evaluate(q=>scrollTo(0,Scene.top+Scene.len*q),q);
         await p.waitForTimeout(350);
         await shot(p,key+'-'+section);
+        if(section==='clock') check(await p.evaluate(()=>{
+          const a=document.querySelector('#cap-c').getBoundingClientRect();
+          const b=document.querySelector('#clock').getBoundingClientRect();
+          return a.right+10<b.left || a.bottom+10<b.top;
+        }),'caption overlap '+w);
       }
       for(const id of ['.studio','#get']) {
         await p.locator(id).evaluate(e=>e.scrollIntoView());
@@ -78,6 +83,23 @@ for(const [w,h] of [[1440,900],[1024,768],[390,844],[360,640]]) {
     await mock.close();
   });
 }
+await task('desktop fallback',async()=>{
+  for (const [name,opts] of [['noscript',{javaScriptEnabled:false}],['reduced',{reducedMotion:'reduce'}]]) {
+    const p=await visit(1440,900,'/',opts);
+    await shot(p,name+'-desktop');
+    await p.close();
+  }
+});
+await task('ranges',async()=>{
+  const res=await fetch(url+'/');
+  const film=(await res.text()).match(/<video data-src="([^"]+)"/)[1];
+  for(const range of ['0-1','200-','-15','999999999-']) {
+    const r=await fetch(url+film,{headers:{Range:'bytes='+range}});
+    console.log('range',range,r.status,r.headers.get('content-range'),r.headers.get('content-length'));
+    check(r.status===(range.startsWith('999')?416:206),'range '+range);
+    await r.body.cancel();
+  }
+});
 await task('keyboard',async()=>{
   const p=await visit(1440,900,'/',{permissions:['clipboard-read','clipboard-write']});
   const key=k=>p.keyboard.press(k);
@@ -113,7 +135,7 @@ await task('keyboard',async()=>{
 });
 for(const [mode,opts] of [['reduced',{reducedMotion:'reduce'}],['noscript',{javaScriptEnabled:false}],['nogl',{}]]) {
   for(const path of ['/','/privacy']) await task(mode+path,async()=>{
-    const p=await visit(360,640,path,opts,async p=>{
+    const p=await visit(360,640,path,{deviceScaleFactor:1,...opts},async p=>{
       if(mode==='nogl') await p.addInitScript(()=>{const get=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(type,...args){return type.startsWith('webgl')?null:get.call(this,type,...args)}});
     });
     if(path==='/'){

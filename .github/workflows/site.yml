@@ -41,9 +41,11 @@ jobs:
           git show 0bcbfa1:crates/server/static/landing.css >ref/style.css
           git show 0bcbfa1:crates/server/static/landing.js >ref/page.js
           patch -p0 <.github/reference.diff
+          sed -i 's|https://kairos.hackclub.com|http://127.0.0.1:8787|g;s/kairos.hackclub.com/127.0.0.1:8787/g;s/\[release day\]/January 2, 2027/g' ref/{page.js,index.html,privacy.html}
           target/debug/kairos-server &
           curl -fsS --retry-connrefused --retry 10 "$PUBLIC_URL/" -o /dev/null
           node .github/site.mjs
+      - run: cargo test --locked -p kairos-server --test css_usage
       - uses: actions/upload-artifact@v4
         if: always()
         with:
