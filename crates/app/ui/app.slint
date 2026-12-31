@@ -972,10 +972,13 @@ export component App inherits Window {
                         Head { text: root.week; steps: true; has-next: root.week-next; unit: "week"; step(n) => { root.step-week(n); } }
                         HorizontalLayout {
                             padding-top: 18px; padding-bottom: 20px; spacing: 40px;
-                            HorizontalLayout {
-                                min-height: 238px; spacing: 10px; horizontal-stretch: 1;
-                                for c in root.columns: VerticalLayout {
-                                    alignment: end; min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; spacing: 2px;
+                            // Placed by hand: a layout makes a day with a longer name wider.
+                            bars := Rectangle {
+                                min-height: 238px; horizontal-stretch: 1;
+                                property <length> step: (self.width + 10px) / max(1, root.columns.length);
+                                for c[i] in root.columns: VerticalLayout {
+                                    x: i * bars.step; width: bars.step - 10px; height: bars.height;
+                                    alignment: end; spacing: 2px;
                                     for cell in c.cells: Rectangle { height: 9px; background: cell; }
                                     if c.cells.length == 0: Rectangle { height: 2px; background: #cfcde0; }
                                     Text { height: 24px; text: c.label; horizontal-alignment: center; vertical-alignment: bottom; font-size: 13px; font-weight: c.now ? 600 : 400; color: c.now ? Look.ink : Look.soft; }
