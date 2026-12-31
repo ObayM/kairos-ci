@@ -1,61 +1,10 @@
 .privacy { background: #fff; }
-.top { background: var(--air); padding: clamp(48px, 8vw, 112px) 0 0; }
-.top h1 { font-size: clamp(48px, 8.4vw, 124px); line-height: .98; letter-spacing: -.035em; }
-.top .lede { font-size: clamp(19px, 1.7vw, 24px); line-height: 1.4; max-width: 30em; margin: 28px 0 clamp(40px, 5vw, 68px); }
-.short { background: var(--dusk); color: #fff; padding: clamp(26px, 4vw, 56px); display: grid; grid-template-columns: minmax(200px, 3fr) 7fr; gap: 28px 48px; position: relative; margin-bottom: -120px; }
-.short h2 { font-size: clamp(30px, 3.2vw, 46px); }
-.short li { font-size: clamp(18px, 1.5vw, 21px); line-height: 1.42; padding-left: 38px; position: relative; }
-.short li + li { margin-top: 20px; }
-.short li::before { content: ''; position: absolute; left: 0; top: .28em; width: 16px; height: 16px; background: var(--c); }
-.body { padding-top: 210px; padding-bottom: clamp(70px, 8vw, 120px); }
-.body section { display: grid; grid-template-columns: minmax(200px, 3fr) 7fr; gap: 20px 48px; scroll-margin-top: calc(var(--bar) + 24px); }
-.body section + section { margin-top: clamp(56px, 6.4vw, 92px); }
-.body h2 { font-size: clamp(27px, 2.5vw, 36px); line-height: 1.08; letter-spacing: -.02em; }
-.body p { max-width: 41em; font-size: 18px; }
-.body p + p { margin-top: 14px; }
-.body code { font: 500 .9em var(--mono); background: var(--tint); padding: 2px 6px; }
-.body dl { margin: 0; }
-.body p + dl { margin-top: 26px; }
-.body dt { font-weight: 600; font-size: 18px; }
-.body dd { margin: 0; font-size: 18px; max-width: 34em; }
-.body dl { display: grid; grid-template-columns: minmax(150px, 2fr) 5fr; gap: 0 32px; }
-.body dt, .body dd { padding: 15px 0; border-top: 1px solid var(--line); max-width: none; }
-.wide { display: block !important; }
-.scroll { position: relative; overflow-x: auto; margin-top: 30px; }
-table { width: 100%; border-collapse: collapse; font-size: 18px; }
-thead th { font-weight: 600; padding: 0 12px 14px; width: 14%; }
-tbody th { text-align: left; font-weight: 400; padding: 17px 20px 17px 0; }
-tbody tr { border-top: 1px solid var(--line); }
-td { text-align: center; padding: 0 12px; }
-.yes i { display: inline-block; width: 22px; height: 22px; vertical-align: middle; background: var(--dusk); }
-.own { font-size: 15px; line-height: 1.25; color: var(--dusk); font-weight: 600; }
-.withlink { font-size: 15px; line-height: 1.25; color: var(--dusk); font-weight: 600; }
-tbody tr:last-child { background: var(--tint); }
-tbody tr:last-child th { padding-left: 16px; font-weight: 600; }
-.notes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px 40px; margin-top: 32px; }
-.notes p, .notes p + p { margin: 0; font-size: 17px; color: var(--soft); }
-.notes b { color: var(--ink); font-weight: 600; }
-.date { color: var(--soft); }
-mark { background: var(--typing); color: inherit; padding: 0 4px; }
+article { max-width: 720px; margin: 0 auto; padding: clamp(44px, 6vw, 80px) 20px clamp(64px, 8vw, 110px); font-size: 18px; line-height: 1.65; }
+article h1 { font: 700 clamp(36px, 5vw, 48px)/1.1 var(--head); letter-spacing: -.02em; }
+article h2 { font: 700 26px/1.25 var(--head); letter-spacing: -.01em; margin-top: 44px; }
+article p { margin-top: 16px; }
+article h2 + p { margin-top: 10px; }
+article .date { margin-top: 10px; color: var(--soft); }
+article a { color: var(--dusk); }
+article code { font: 500 .9em var(--mono); background: var(--tint); padding: 2px 6px; }
 .privacy .base-row { padding-block: 10px; }
-@media (max-width: 860px) {
-  .short, .body section { grid-template-columns: 1fr; }
-  .notes { grid-template-columns: 1fr; }
-  .body dl { grid-template-columns: 1fr; }
-  .body dd { border: 0; padding: 0 0 16px; }
-  .body dt { padding: 14px 0 2px; }
-  table { font-size: 16px; min-width: 560px; }
-}
-@media (max-width: 760px) { .privacy h1 { white-space: normal; } }
-@media (max-width: 760px) {
-  table { min-width: 0; font-size: 16px; }
-  table, thead, tbody { display: block; }
-  tr { display: grid; grid-template-columns: repeat(4, 1fr); }
-  thead { position: sticky; top: 0; background: #fff; }
-  thead td { display: none; }
-  thead th { width: auto; font-size: 14px; padding: 0 0 10px; }
-  tbody th { grid-column: 1 / -1; padding: 13px 0 2px; }
-  td { padding: 4px 0 14px; }
-  .own { grid-column: 1 / -1; text-align: left; padding-left: 16px; }
-  .own ~ td { display: none; }
-}

@@ -25,168 +25,54 @@
 </header>
 
 <main id="main">
-<section class="top">
-  <div class="wrap">
-    <h1>Your work<br>stays with you</h1>
-    <p class="lede">Kairos was built by privacy nerds. It needs to know when you worked, never what you wrote. Here's the honest list of what leaves your device.</p>
-    <div class="short">
-      <h2>The short version</h2>
-      <ul>
-        <li style="--c:var(--typing)">Your code, prompts, AI replies, window titles, keystrokes and the sites you visit never leave your device.</li>
-        <li style="--c:var(--reading)">Only facts about your work get sent: times, counts, project names and file paths inside your projects.</li>
-        <li style="--c:var(--making)">Frames is off until you turn it on. When it's on, it only takes pictures of the app you make things in, and they stay on your device unless you share a project.</li>
-        <li style="--c:var(--testing)">We never sell your data, and this site has no ads or trackers.</li>
-        <li style="--c:var(--editing)">You're in charge: pause anytime, hide a project, go private, download your data or ask us to delete it all.</li>
-      </ul>
-    </div>
-  </div>
-</section>
+<article>
+  <h1>Privacy policy</h1>
+  <p class="date">Last changed {{ date }}</p>
 
-<div class="wrap body">
-<section id="sends">
+  <p>Kairos tracks your focus time while you code. For that it needs to know when you worked, but not what you wrote. Your code, prompts, AI replies, window titles, keystrokes and the sites you visit never leave your device. We don't sell your data, and this site has no ads or trackers.</p>
+
   <h2>What Kairos sends</h2>
-  <div>
-    <p>After you sign in, the app keeps a plain log on your device and sends it about once a minute. You can open that file and read every line yourself. Here's what's inside:</p>
-    <dl>
-      <dt>When you worked</dt>
-      <dd>Timestamps, and which seconds had keyboard or mouse input. Never which keys you pressed.</dd>
-      <dt>What kind of app was in front</dt>
-      <dd>An editor, terminal, agent, your own project running, or something else. Kairos only names it if it's an editor or AI tool it knows.</dd>
-      <dt>Your prompts, as numbers</dt>
-      <dd>When you sent one, which tool, model and permission mode you used, how many words and lines it had, and whether it was pasted or came from your phone or the web. Your answers to an agent's questions count the same way. A one-way scrambled fingerprint goes along too, and it can't be turned back into text.</dd>
-      <dt>The replies, as numbers</dt>
-      <dd>When they arrived, how long they were, and how many tools and files the agent touched.</dd>
-      <dt>Your projects</dt>
-      <dd>The repo name and link, or the folder's name if there's no repo. Any parent folders above it stay on your device.</dd>
-      <dt>Files and commits</dt>
-      <dd>File paths inside the project (like <code>src/main.rs</code>), the language, where your cursor was, and lines added and removed. For commits, the id, the times, and which files changed by how many lines. Never the code or the commit message.</dd>
-      <dt>Your device</dt>
-      <dd>Its name, OS and Kairos version, when it was asleep or locked, whether it's a virtual machine, and whether Kairos is running properly.</dd>
-      <dt>Where it connects from</dt>
-      <dd>Your country, internet provider and the kind of program that sent the upload. We don't store your IP address, only a scrambled version of it.</dd>
-    </dl>
-  </div>
-</section>
+  <p>Once you sign in, the app keeps a log on your device and sends it about once a minute. It's a plain file, so you can open it and read every line.</p>
+  <p>The log says when you worked, which seconds had keyboard or mouse input (never which keys), and what kind of app was in front, like an editor, a terminal or your own project running. Kairos only names the app if it's an editor or AI tool it knows.</p>
+  <p>For each prompt, it sends the time, the tool, the model, the permission mode, how many words and lines it had, and whether you pasted it or sent it from your phone or the web. It also sends a scrambled fingerprint of the prompt that can't be turned back into text. Your answers to an agent's questions work the same way. For replies, it sends when they arrived, how long they were, and how many tools and files the agent used.</p>
+  <p>For each project, it sends the name and the repo link (or the folder's name if there's no repo), the paths of the files you worked on inside it, their language, where your cursor was, and how many lines changed. For commits, it sends the id, the times, and which files changed by how many lines, but never the code or the commit message.</p>
+  <p>It also sends your device's name, system and Kairos version, when it was asleep or locked, whether it's a virtual machine, and whether Kairos is running properly. When something is sent, our server notes your country, your internet provider and the program that sent it. It keeps a scrambled version of your IP address, never the address itself.</p>
 
-<section id="frames">
   <h2>Frames</h2>
-  <div>
-    <p>Drawing sprites, modelling in 3D or routing a board don't leave prompts and file saves behind, so Frames can keep a visual trail for you. Turn it on in settings whenever you want.</p>
-    <dl>
-      <dt>What it takes</dt>
-      <dd>A small picture of one window every 30 seconds while you're using it. Only apps like Krita, Blender or KiCad, apps you add yourself, or your own program while you test it. Never your whole screen, a browser, an editor or a chat.</dd>
-      <dt>Where it stays</dt>
-      <dd>Right on your device, for 30 days. You can delete any picture sooner.</dd>
-      <dt>What gets sent</dt>
-      <dd>The app's name, a fingerprint of the picture, how much it changed, and roughly where your pointer went.</dd>
-      <dt>If you share a project</dt>
-      <dd>Its pictures get uploaded so the programs you join can see how you made it. They get a link, and anyone with that link can watch. If you stop sharing later, pictures already uploaded stay there unless you delete them on your device while Kairos still keeps them (30 days). Deleting your account removes everything, shared pictures included.</dd>
-    </dl>
-  </div>
-</section>
+  <p>Frames is off until you turn it on. When it's on, Kairos takes a small picture every 30 seconds of the app you're making things in, like Krita, Blender or KiCad, an app you added, or your own program while you test it. It never takes your whole screen, a browser, an editor or a chat.</p>
+  <p>The pictures stay on your device for 30 days, and you can delete them sooner. Kairos only sends the app's name, a fingerprint of each picture, how much it changed, and roughly where your pointer went.</p>
+  <p>If you share a project, its pictures are uploaded. The programs you join can see them, and so can anyone with the link. If you stop sharing it, the pictures already uploaded stay up. You can still remove one by deleting it on your device within those 30 days. Deleting your account removes them all.</p>
 
-<section id="extras">
-  <h2>Extras you can turn on</h2>
-  <div>
-    <p>Everything here is off until you turn it on in settings.</p>
-    <dl>
-      <dt>Token stats</dt>
-      <dd>How many tokens your AI tools used and with which model.</dd>
-      <dt>Prompt labels</dt>
-      <dd>Your device tags each prompt with a short label like "question" or "go ahead", and sends only that label. Programs you join can see how many of each you had.</dd>
-      <dt>Agents on a server</dt>
-      <dd>When you ssh into your server, Kairos comes along and copies the agents' logs back to your device. The same rules apply from there.</dd>
-    </dl>
-  </div>
-</section>
+  <h2>Other things you can turn on</h2>
+  <p>These are also off until you turn them on in settings. Token stats send how many tokens your AI tools used and with which model. Prompt labels send a short label for each prompt, like "question" or "go ahead", which your own device picks. Programs you join can see how many of each you had. If you use agents on a server over ssh, Kairos can copy their logs to your device, and the same rules apply from there.</p>
+  <p>If your time looks wrong, you can send us a report from the app. It shows you everything in it first, and nothing is sent until you press Send.</p>
 
-<section id="report">
-  <h2>Something missing?</h2>
-  <div>
-    <p>If your time ever looks off, you can send us a report straight from the app. It shows you everything inside first, and nothing leaves until you hit Send. No prompts, window titles or file paths go in there either.</p>
-  </div>
-</section>
+  <h2>Who can see your data</h2>
+  <p>Your profile starts public, so anyone can see your focus time, your projects, and the size and time of your last commits. You can hide a project or make your whole profile private in settings.</p>
+  <p>Hack Club programs that count your hours can also see the exact times you worked, your hidden projects, and the pictures from projects you share, even when your profile is private. They need a key from us, and we log every time they look.</p>
+  <p>Reviewers are a small group of people who check hours for those programs. They can see all of that, plus your files, your devices and where you connect from. They can also leave notes on your account and look at your public repos. We log every account they open.</p>
+  <p>None of them can see your prompts, the replies, or any code you haven't made public yourself.</p>
 
-<section id="see" class="wide">
-  <h2>Who can see what</h2>
-  <div class="scroll" tabindex="0" role="region" aria-label="Who can see what">
-    <table>
-      <thead><tr><td></td><th scope="col">You</th><th scope="col">Everyone</th><th scope="col">Programs</th><th scope="col">Reviewers</th></tr></thead>
-      <tbody>
-        <tr><th scope="row">Focus time and projects</th><td class="yes"><i></i><span class="sr">Yes</span></td><td class="yes"><i></i><span class="sr">Yes</span></td><td class="yes"><i></i><span class="sr">Yes</span></td><td class="yes"><i></i><span class="sr">Yes</span></td></tr>
-        <tr><th scope="row">Your last commits, as sizes and times</th><td class="yes"><i></i><span class="sr">Yes</span></td><td class="yes"><i></i><span class="sr">Yes</span></td><td class="yes"><i></i><span class="sr">Yes</span></td><td class="yes"><i></i><span class="sr">Yes</span></td></tr>
-        <tr><th scope="row">Hidden projects, or all of it when your profile is private</th><td class="yes"><i></i><span class="sr">Yes</span></td><td><span class="sr">No</span></td><td class="yes"><i></i><span class="sr">Yes</span></td><td class="yes"><i></i><span class="sr">Yes</span></td></tr>
-        <tr><th scope="row">The exact times you worked</th><td class="yes"><i></i><span class="sr">Yes</span></td><td><span class="sr">No</span></td><td class="yes"><i></i><span class="sr">Yes</span></td><td class="yes"><i></i><span class="sr">Yes</span></td></tr>
-        <tr><th scope="row">Pictures from projects you share</th><td class="yes"><i></i><span class="sr">Yes</span></td><td class="withlink">With the link</td><td class="yes"><i></i><span class="sr">Yes</span></td><td class="yes"><i></i><span class="sr">Yes</span></td></tr>
-        <tr><th scope="row">Files, devices and where you connect from</th><td class="yes"><i></i><span class="sr">Yes</span></td><td><span class="sr">No</span></td><td><span class="sr">No</span></td><td class="yes"><i></i><span class="sr">Yes</span></td></tr>
-        <tr><th scope="row">Your code, prompts and replies</th><td class="own">only on your device</td><td><span class="sr">No</span></td><td><span class="sr">No</span></td><td><span class="sr">No</span></td></tr>
-      </tbody>
-    </table>
-  </div>
-  <div class="notes">
-    <p><b>Programs</b> are Hack Club programs that count your hours. They need a key from us, and we log every time they look.</p>
-    <p><b>Reviewers</b> are the small group of people who check hours for those programs. They can leave notes on an account and view your public repos, and every account they open is logged too.</p>
-    <p><b>Everyone</b> only sees this while your profile is public (it starts public, and one switch in settings turns it off). A Frames link works for anyone who has it.</p>
-  </div>
-</section>
+  <h2>Your account</h2>
+  <p>You sign in with Hack Club Auth, so we never see your password. We store your name, email, Slack ID, and whether you're verified and eligible for You Ship, We Ship programs, along with the username and timezone you pick.</p>
+  <p>This site uses two cookies. One keeps you signed in for 30 days, and the other lasts 10 minutes while you sign in.</p>
 
-<section id="account">
-  <h2>Your account and this site</h2>
-  <div>
-    <p>You sign in through Hack Club Auth, so we never see a password. From there we store your name, email, Slack ID, and whether you're verified and eligible for You Ship, We Ship programs. You pick your own username and timezone.</p>
-    <p>We use two cookies. One keeps you signed in for 30 days, and the other lasts 10 minutes while you're signing in.</p>
-  </div>
-</section>
-
-<section id="hackatime">
   <h2>Hackatime</h2>
-  <div>
-    <p>If you use Hackatime, Kairos passes your editor's heartbeats right through to it unchanged, file names included. Hackatime keeps getting what it got before, even while Kairos is paused. If you connect the two in settings, Kairos can also send your focus time there for whichever projects you pick.</p>
-    <p>What Hackatime does with that data is covered by Hackatime's own privacy policy.</p>
-  </div>
-</section>
+  <p>If you use Hackatime, Kairos passes your editor's heartbeats on to it unchanged, file names included, even while Kairos is paused. If you connect your account in settings, Kairos can also send it your focus time for the projects you pick. Hackatime's own privacy policy covers what happens there.</p>
 
-<section id="extension">
   <h2>The browser extension</h2>
-  <div>
-    <p>Completely optional. It checks your open tab's address right inside your browser to tell if you're testing something on your own device. It only tells the Kairos app "this is localhost, port 3000", "this is your own index.html" or "something else", and never talks to the internet.</p>
-  </div>
-</section>
+  <p>The extension is optional. It looks at the address of your open tab, inside your browser, to see if you're testing your own project. It tells the Kairos app on your device the port of a local page or the path of an HTML file you opened, and just "something else" for every other page. It never talks to the internet.</p>
 
-<section id="lives">
-  <h2>Where it lives</h2>
-  <div>
-    <p>Everything lives in a database on Hack Club's servers for as long as you have an account. We back it up every night and keep each backup for 30 days. Shared Frames pictures live in a separate private store.</p>
-  </div>
-</section>
+  <h2>Where your data is kept</h2>
+  <p>Your data is in a database on Hack Club's servers for as long as you have an account. We back it up every night and keep each backup for 30 days. Shared pictures are in a separate private store.</p>
 
-<section id="choices">
   <h2>What you can do</h2>
-  <div>
-    <dl>
-      <dt>Pause</dt>
-      <dd>Click the little clock in your tray or menu bar. Nothing gets recorded until you resume.</dd>
-      <dt>Keep a folder out</dt>
-      <dd>Add it in the app's settings, or run <code>kairos exclude</code> inside it. Kairos leaves it alone.</dd>
-      <dt>Hide things</dt>
-      <dd>Hide a single project, all of them, your AI tools or your whole profile in settings.</dd>
-      <dt>Take your data</dt>
-      <dd>Download one file from settings with your profile and everything your devices sent.</dd>
-      <dt>Leave</dt>
-      <dd>Let us know and we'll delete your account and everything in it right away. Nightly backups clear out 30 days later. If a reviewer left a score or notes on your account, we keep those under your Hack Club ID.</dd>
-    </dl>
-  </div>
-</section>
+  <p>You can pause Kairos any time from the little clock in your tray or menu bar, and nothing is recorded until you resume. To keep a folder out for good, add it in the app's settings or run <code>kairos exclude</code> inside it. You can also download everything we have from your devices, in one file, from settings on this site.</p>
+  <p>If you want to leave, ask us and we'll delete your account and everything in it. Backups are gone 30 days later. If a reviewer left a score or notes on your account, we keep those under your Hack Club ID.</p>
 
-<section id="ask">
-  <h2>Ask us anything</h2>
-  <div>
-    <p>Message <a href="https://hackclub.slack.com/team/U07LKN2HXT3" rel="noopener noreferrer">Obay on Slack</a> if you have a question or want your account deleted. Kairos is open source, so you can also <a href="https://github.com/hackclub/kairos">read the code</a> and check every word on this page for yourself.</p>
-    <p>Kairos is made by Hack Club, so <a href="https://hackclub.com/privacy-and-terms">Hack Club's privacy notice</a> covers it too. When this page changes, we'll update the date below and say what's new.</p>
-    <p class="date">Last changed <mark>{{ date }}</mark></p>
-  </div>
-</section>
-</div>
+  <h2>Questions</h2>
+  <p>Message <a href="https://hackclub.slack.com/team/U07LKN2HXT3" rel="noopener noreferrer">Obay on Slack</a> to ask anything or to have your account deleted. Kairos is open source, so you can also <a href="https://github.com/hackclub/kairos">read the code</a>. Kairos is made by Hack Club, so <a href="https://hackclub.com/privacy-and-terms">Hack Club's privacy notice</a> covers it too. If this page changes, we'll update the date at the top and say what's new.</p>
+</article>
 </main>
 
 <footer class="foot">
