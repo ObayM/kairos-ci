@@ -187,7 +187,7 @@ pub fn wire(app: &App) {
 fn why(blocked: Option<Blocked>, mac: bool) -> [&'static str; 3] {
     match blocked {
         None => ["", "", ""],
-        Some(Blocked::Denied) => ["Allow Frames on your Mac", "macOS asks before an app can take pictures of a window. Kairos shows up there as kairosd.", "Allow"],
+        Some(Blocked::Denied) => ["Allow Frames on your Mac", "macOS asks for permission before an app can take pictures of a window. Kairos shows up as kairosd.", "Allow"],
         Some(Blocked::Relogin) => ["Log out and back in once to start Frames", "", ""],
         Some(Blocked::Unsupported) if mac => ["Frames needs macOS 14 or newer", "", ""],
         Some(Blocked::Unsupported) => ["Frames needs GNOME 42 or newer", "", ""],
