@@ -1,6 +1,9 @@
 name: app-check
 on:
   workflow_dispatch:
+  # Dispatch only finds workflows on main; before that, pushing to this branch runs it.
+  push:
+    branches: [release-020]
 concurrency:
   group: app-check-${{ github.ref }}
   cancel-in-progress: true
