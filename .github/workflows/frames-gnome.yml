@@ -1,7 +1,5 @@
 name: frames-gnome
 on:
-  push:
-    branches: [frames-gnome]
   workflow_dispatch:
     inputs:
       artifact_run_id:
