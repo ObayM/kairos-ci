@@ -5,11 +5,12 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use axum::http::StatusCode;
 use serde_json::Value;
 use tokio::sync::{OwnedMutexGuard, Semaphore};
-use tokio::time::{Duration, Instant};
+use tokio::time::{timeout, Duration, Instant};
 
-use crate::util::Res;
+use crate::util::{err, Res};
 
 const FRESH: Duration = Duration::from_secs(8 * 60);
 // Between FRESH and KEPT the old answer is given at once while a new one is worked out.
@@ -17,6 +18,7 @@ const KEPT: Duration = Duration::from_secs(15 * 60);
 const MOST: usize = 2000;
 // Each takes several of the pool's connections.
 const AT_ONCE: usize = 3;
+const LINE_MAX: Duration = Duration::from_secs(10);
 
 #[derive(Default)]
 struct Slot {
@@ -86,7 +88,7 @@ async fn fill<F>(slot: &Slot, _turn: OwnedMutexGuard<()>, room: &Semaphore, work
 where
     F: Future<Output = Res<Value>>,
 {
-    let _room = room.acquire().await?;
+    let _room = timeout(LINE_MAX, room.acquire()).await.map_err(|_| err(StatusCode::SERVICE_UNAVAILABLE, "Too many people are asking right now. Try again in a minute."))??;
     let v = Arc::new(work.await?);
     *slot.answer.lock().unwrap_or_else(PoisonError::into_inner) = Some((Instant::now(), v.clone()));
     Ok(v)
@@ -96,12 +98,10 @@ where
 mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    use axum::http::StatusCode;
     use serde_json::json;
-    use tokio::time::{advance, sleep, timeout};
+    use tokio::time::{advance, sleep};
 
     use super::*;
-    use crate::util::err;
 
     #[derive(Clone, Default)]
     struct Counted(Arc<AtomicU32>);
@@ -159,6 +159,15 @@ mod tests {
         let failed = kept.get("ada".into(), async { Err(err(StatusCode::UNPROCESSABLE_ENTITY, "Invalid start_date")) }).await;
         assert_eq!(failed.err().expect("the error").status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(ask(&kept, "ada", &work).await, json!(1));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_long_line_is_turned_away() {
+        let kept = Kept::default();
+        let slow = |k: usize| kept.get(k.to_string(), async { sleep(Duration::from_secs(60)).await; Ok(json!(1)) });
+        let (a, b, c, d) = tokio::join!(slow(1), slow(2), slow(3), slow(4));
+        assert!(a.is_ok() && b.is_ok() && c.is_ok());
+        assert_eq!(d.err().expect("turned away").status, StatusCode::SERVICE_UNAVAILABLE);
     }
 
     #[tokio::test(start_paused = true)]
