@@ -110,7 +110,7 @@ const NOTICES: &[(&str, &str)] = &[
     ("godot_addon_off", "Godot addon off. Your devices take it out of the projects Kairos added it to within a few minutes."),
     ("servers_on", "Agents on a server are on. Your devices start within a few minutes."),
     ("servers_off", "Agents on a server are off. Your devices stop signing in within a few minutes, and delete their copies of the logs."),
-    ("frames_on", "Frames are on. Your Linux and Windows devices start keeping them within a few minutes."),
+    ("frames_on", "Frames is on. Your devices will start saving pictures in a few minutes."),
     ("frames_saved", "Apps saved."),
     ("frames_off", "Frames are off. Pictures already kept stay on your devices, and ones you shared stay shared."),
     ("frames_shared", "Sharing that project's frames. Your devices upload them within a few minutes."),
