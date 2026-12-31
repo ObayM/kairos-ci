@@ -2616,6 +2616,7 @@ dependencies = [
  "fontique",
  "image",
  "kairos-core",
+ "objc2 0.6.5",
  "reqwest",
  "rfd",
  "serde",

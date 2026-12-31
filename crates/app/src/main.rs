@@ -7,6 +7,8 @@ mod api;
 mod data;
 mod draw;
 mod frames;
+#[cfg(target_os = "linux")]
+mod hyprland;
 #[cfg(target_os = "macos")]
 mod mac;
 mod panel;

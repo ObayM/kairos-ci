@@ -26,7 +26,7 @@ click $x $y --repeat 2 --delay 120; is "a double click opens it" "$(open)" 1
 button 80; button 50; shot paused; is "pauses" "$([ "$(status paused_until)" != None ] && echo yes)" yes
 button 80; is "resumes" "$(status paused_until)" None
 xdotool key Escape; sleep .6; is "Escape closes it" "$(open)" 0
-click $x $y; click $((X + 315)) $((Y + 175)); sleep 1; is "Sign in closes it" "$(open)" 0
+click $x $y; click $((X + 200)) $((Y + 92)); sleep 1; is "Sign in closes it" "$(open)" 0
 # The server in KAIROS_SERVER isn't there.
 is "asks kairosd to sign in" "$(status signin)" "{'failed': {'reason': \"can't reach the server\"}}"
 click $x $y; shot signin; button 260; sleep 1.5; shot window; is "opens the window" "$(pgrep -af 'kairos-app$' | wc -l)" 1

@@ -24,7 +24,7 @@ const DOUBLE_CLICK: Duration = Duration::from_millis(500);
 const LEFT_ALONE: Duration = Duration::from_secs(6);
 /// Left by a click on the icon while the panel is still open, where that click didn't take its focus.
 const TOGGLE: &str = "panel.toggle";
-const MARGIN: i32 = 8;
+pub const MARGIN: i32 = 8;
 /// About how big a tray icon is, for desktops that only say where the click was.
 const ICON: i32 = 28;
 
@@ -43,24 +43,33 @@ impl Anchor {
         let n: Vec<i32> = args.iter().map_while(|a| a.parse().ok()).collect();
         match n[..] {
             // Desktops that don't say where the click was send zeros.
-            [x, y] | [x, y, 0, 0] if (x, y) != (0, 0) => Some(Anchor { x: x - ICON / 2, y: y - ICON / 2, w: ICON, h: ICON }),
+            [x, y] | [x, y, 0, 0] if (x, y) != (0, 0) => Some(Anchor::around(x, y)),
             [_, _, 0, 0] => None,
             [x, y, w, h] => Some(Anchor { x, y, w, h }),
             _ => None,
         }
     }
+
+    pub fn around(x: i32, y: i32) -> Anchor {
+        Anchor { x: x - ICON / 2, y: y - ICON / 2, w: ICON, h: ICON }
+    }
+
+    pub fn on(&self, r: &Rect) -> bool {
+        let (x, y) = (self.x + self.w / 2, self.y + self.h / 2);
+        (r.x..r.x + r.w).contains(&x) && (r.y..r.y + r.h).contains(&y)
+    }
 }
 
-#[derive(Debug, Clone, Copy)]
-struct Rect {
-    x: i32,
-    y: i32,
-    w: i32,
-    h: i32,
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rect {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
 }
 
 /// Next to the icon, on the side that has room, and all of it on the icon's screen.
-fn place(icon: Anchor, screen: Rect, w: i32, h: i32, margin: i32) -> (i32, i32) {
+pub fn place(icon: Anchor, screen: Rect, w: i32, h: i32, margin: i32) -> (i32, i32) {
     let (cx, cy) = (icon.x + icon.w / 2, icon.y + icon.h / 2);
     let x = (cx - w / 2).min(screen.x + screen.w - w - margin).max(screen.x + margin);
     let y = if cy > screen.y + screen.h / 2 { icon.y - h - margin } else { icon.y + icon.h + margin };
@@ -123,6 +132,12 @@ pub fn run(args: &[String]) -> Result<Left> {
         move || ask(weak.clone(), api.clone(), |api| api.resume())
     });
 
+    // It places windows itself, and many bars there don't say where the icon is.
+    #[cfg(target_os = "linux")]
+    let hyprland = crate::hyprland::Pointer::now();
+    #[cfg(target_os = "linux")]
+    let anchor = anchor.filter(|_| hyprland.is_none());
+
     panel.show()?;
     let opened = Instant::now();
     let focused = Rc::new(Cell::new(false));
@@ -154,6 +169,8 @@ pub fn run(args: &[String]) -> Result<Left> {
     });
     panel.window().on_winit_window_event({
         let weak = panel.as_weak();
+        #[cfg(target_os = "linux")]
+        let hyprland = hyprland.clone();
         move |_, e| {
             match e {
                 winit::event::WindowEvent::Focused(true) => focused.set(true),
@@ -167,6 +184,10 @@ pub fn run(args: &[String]) -> Result<Left> {
                 winit::event::WindowEvent::Resized(size) => {
                     if let (Some(p), Some(a)) = (weak.upgrade(), anchor) {
                         move_to(&p, a, *size);
+                    }
+                    #[cfg(target_os = "linux")]
+                    if let Some(at) = &hyprland {
+                        at.clone().bring_panel();
                     }
                 }
                 _ => {}
@@ -182,7 +203,17 @@ pub fn run(args: &[String]) -> Result<Left> {
             if let (Some(a), Some(size)) = (anchor, p.window().with_winit_window(|w| w.outer_size())) {
                 move_to(&p, a, size);
             }
-            p.window().with_winit_window(|w| w.focus_window());
+            p.window().with_winit_window(|w| {
+                #[cfg(windows)]
+                round(w);
+                #[cfg(target_os = "macos")]
+                crate::mac::round(w);
+                w.focus_window();
+            });
+            #[cfg(target_os = "linux")]
+            if let Some(at) = &hyprland {
+                at.clone().bring_panel();
+            }
         }
     });
     let refresh = Timer::default();
@@ -204,9 +235,7 @@ fn move_to(p: &Panel, icon: Anchor, size: winit::dpi::PhysicalSize<u32>) {
             Rect { x: units(m.position().x), y: units(m.position().y), w: units(m.size().width as i32), h: units(m.size().height as i32) }
         };
         let all: Vec<Rect> = w.available_monitors().map(rect).collect();
-        let (x, y) = (icon.x + icon.w / 2, icon.y + icon.h / 2);
-        let on = |r: &Rect| (r.x..r.x + r.w).contains(&x) && (r.y..r.y + r.h).contains(&y);
-        let Some(screen) = all.iter().copied().find(on).or_else(|| all.first().copied()) else { return };
+        let Some(screen) = all.iter().copied().find(|r| icon.on(r)).or_else(|| all.first().copied()) else { return };
         let scale = w.scale_factor();
         let units = |n: f64| (n / per(scale)).round() as i32;
         let (x, y) = place(icon, screen, units(size.width.into()), units(size.height.into()), units(f64::from(MARGIN) * scale));
@@ -214,6 +243,18 @@ fn move_to(p: &Panel, icon: Anchor, size: winit::dpi::PhysicalSize<u32>) {
             if cfg!(target_os = "macos") { winit::dpi::LogicalPosition::new(x, y).into() } else { winit::dpi::PhysicalPosition::new(x, y).into() };
         w.set_outer_position(to);
     });
+}
+
+/// Round corners from Windows 11 itself. Windows 10 has none and says so, which is fine.
+#[cfg(windows)]
+fn round(w: &winit::window::Window) {
+    use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND};
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    let Ok(RawWindowHandle::Win32(h)) = w.window_handle().map(|h| h.as_raw()) else { return };
+    let corner = DWMWCP_ROUND;
+    // SAFETY: the window is open, and the value is the four bytes this attribute takes.
+    unsafe { DwmSetWindowAttribute(h.hwnd.get() as _, DWMWA_WINDOW_CORNER_PREFERENCE as u32, (&raw const corner).cast(), 4) };
 }
 
 /// Asks kairosd for something off the window's thread, then shows how things are.
@@ -247,14 +288,16 @@ fn show(p: &Panel, day: &Day, status: Option<&Status>) {
     p.set_total(duration(day.secs).into());
     p.set_agents(if day.agent_secs >= 30.0 { duration(day.agent_secs).into() } else { Default::default() });
     p.set_projects(view::panel_projects(day));
-    let cell = (112.0 * p.window().scale_factor() / 25.0).round().max(1.0) as u32;
+    let cell = (125.0 * p.window().scale_factor() / 25.0).round().max(1.0) as u32;
     p.set_dial(draw::dial(day, now(), None, cell));
 }
 
 fn show_status(p: &Panel, day: &Day, status: Option<&Status>) {
     let paused = status.and_then(|s| s.paused_until).filter(|u| *u > now());
     let live = day.sessions.iter().rev().find(|s| s.live);
-    let (now_project, tool) = match (view::trouble(status, now()), live) {
+    let trouble = view::trouble(status, now());
+    p.set_trouble(trouble.is_some());
+    let (now_project, tool) = match (trouble, live) {
         (Some(t), _) => (t, String::new()),
         (None, Some(s)) if s.project.is_some() => {
             (data::short(s.project.as_deref().unwrap_or_default()).to_string(), s.tools.first().cloned().unwrap_or_default())
@@ -264,7 +307,6 @@ fn show_status(p: &Panel, day: &Day, status: Option<&Status>) {
     p.set_signed_out(status.is_some_and(|s| paused.is_none() && s.signed_out() && !matches!(s.signin, Signin::Waiting { .. })));
     p.set_offline(status.is_none());
     p.set_paused(paused.is_some());
-    p.set_tracking(view::tracking(status, now()));
     p.set_now_project(now_project.into());
     p.set_now_tool(tool.into());
 }
