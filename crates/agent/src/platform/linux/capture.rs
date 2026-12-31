@@ -23,7 +23,7 @@ use wayland_protocols::ext::image_copy_capture::v1::client::ext_image_copy_captu
 use x11rb::protocol::xproto::{ConnectionExt as _, ImageFormat, KeyButMask};
 
 use super::session::{self, SessionEnv};
-use super::{hyprland, x11};
+use super::{gnome, hyprland, x11};
 use crate::frames::{shrink, Image, Spot};
 
 const TIMEOUT: Duration = Duration::from_secs(3);
@@ -57,16 +57,17 @@ pub fn capture(backend: &str, window: u64, pid: u32) -> Result<Option<Image>> {
             toplevel(&env, &id)
         }
         x11::NAME => x11_window(&env, window),
+        gnome::NAME => gnome::capture(&env, window, pid),
         other => bail!("frames don't work with the {other} focus backend yet"),
     }
 }
 
-/// How often to look where the pointer is while a frame's window is in front: X11 tells whether a button is down, so
-/// often enough to see most clicks; Hyprland only tells where it is.
+/// How often to look where the pointer is while a frame's window is in front: X11 and GNOME tell whether a button is
+/// down, so often enough to see most clicks; Hyprland only tells where it is.
 pub fn pointer_every(backend: &str) -> Option<Duration> {
     match backend {
         hyprland::NAME => Some(Duration::from_secs(1)),
-        x11::NAME => Some(Duration::from_millis(100)),
+        x11::NAME | gnome::NAME => Some(Duration::from_millis(100)),
         _ => None,
     }
 }
@@ -85,6 +86,7 @@ pub fn pointer(backend: &str, window: u64, pid: u32) -> Option<Spot> {
             Some(Spot { x: x - at.0, y: y - at.1, w: size.0, h: size.1, down: None })
         }
         x11::NAME => x11_pointer(&env, window),
+        gnome::NAME => gnome::pointer(&env, window, pid),
         _ => None,
     }
 }
