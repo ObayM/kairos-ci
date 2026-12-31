@@ -40,6 +40,7 @@ pub struct Status {
     pub left_alone: BTreeMap<String, String>,
     pub token_rejected: bool,
     pub update: Option<String>,
+    pub update_failing: bool,
     /// When the server last said this is the newest version.
     pub newest_at: Option<f64>,
     pub signin: Signin,
