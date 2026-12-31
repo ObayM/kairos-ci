@@ -84,6 +84,11 @@ pub enum Left {
 /// `args` is where the icon is and, after its four numbers, when it was clicked.
 pub fn run(args: &[String]) -> Result<Left> {
     let anchor = Anchor::parse(&args[..args.len().min(4)]);
+    // It places windows itself, and many bars there don't say where the icon is. First of all, before the pointer moves on.
+    #[cfg(target_os = "linux")]
+    let hyprland = crate::hyprland::Pointer::now();
+    #[cfg(target_os = "linux")]
+    let anchor = anchor.filter(|_| hyprland.is_none());
     let clicked = args.get(4).and_then(|t| t.parse().ok()).and_then(|t| Duration::try_from_secs_f64(t).ok()).map_or_else(SystemTime::now, |t| UNIX_EPOCH + t);
     let Some(lock) = single::lock("panel.lock")? else {
         single::ask(TOGGLE, "");
@@ -131,12 +136,6 @@ pub fn run(args: &[String]) -> Result<Left> {
         let (weak, api) = (panel.as_weak(), api.clone());
         move || ask(weak.clone(), api.clone(), |api| api.resume())
     });
-
-    // It places windows itself, and many bars there don't say where the icon is.
-    #[cfg(target_os = "linux")]
-    let hyprland = crate::hyprland::Pointer::now();
-    #[cfg(target_os = "linux")]
-    let anchor = anchor.filter(|_| hyprland.is_none());
 
     panel.show()?;
     // The window itself opens with the event loop. Only now are the rows there, and so its height.

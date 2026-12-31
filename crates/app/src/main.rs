@@ -45,9 +45,9 @@ fn open() {
 }
 
 fn main() -> ExitCode {
-    #[cfg(target_os = "linux")]
-    scale::settle();
     let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(target_os = "linux")]
+    scale::settle(args.first().map(String::as_str));
     let done = match args.first().map(String::as_str) {
         Some("--version") => {
             println!("kairos-app {}", env!("CARGO_PKG_VERSION"));

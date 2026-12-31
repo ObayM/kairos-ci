@@ -8,8 +8,14 @@ use x11rb::protocol::xproto::{AtomEnum, ConnectionExt};
 const SCALE: &str = "WINIT_X11_SCALE_FACTOR";
 
 /// Only while nothing else runs in this program: it sets an environment variable.
-pub fn settle() {
-    if std::env::var_os("DISPLAY").is_none() || std::env::var_os(SCALE).is_some() {
+pub fn settle(what: Option<&str>) {
+    let set = |name| std::env::var_os(name).is_some_and(|v| !v.is_empty());
+    let on_x11 = match what {
+        Some("panel") => true,
+        None | Some("frames") => !set("WAYLAND_DISPLAY") && !set("WAYLAND_SOCKET"),
+        _ => false,
+    };
+    if !on_x11 || !set("DISPLAY") || set(SCALE) {
         return;
     }
     if let Ok(false) = is_set() {

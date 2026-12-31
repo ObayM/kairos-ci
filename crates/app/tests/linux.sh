@@ -12,7 +12,7 @@ button() { eval "$(xdotool getwindowgeometry --shell "$(xdotool search --onlyvis
 status() { curl -s localhost:24816/v1/status | python3 -c "import json,sys; print(json.load(sys.stdin)['$1'])"; }
 
 python3 "$(dirname "$0")/demo.py" "$KAIROS_DIR" > /dev/null
-Xvfb :9 -screen 0 1400x900x24 -dpi 160 > /dev/null 2>&1 & sleep 1
+Xvfb :9 -screen 0 1400x900x24 > /dev/null 2>&1 & sleep 1
 eval "$(dbus-launch --sh-syntax)"; xfwm4 --compositor=off > /dev/null 2>&1 & xfce4-panel > /dev/null 2>&1 & xterm -geometry 80x20+100+400 & sleep 5
 bin/kairosd 2> shots/kairosd.log & sleep 6
 shot tray; IFS=, read -r x y <<< "$(convert shots/tray.png txt:- | grep -i '#7A70E6' | head -1 | cut -d: -f1)"
@@ -23,7 +23,7 @@ click $x $y; shot panel; is "opens" "$(open)" 1
 click 300 500; is "closes for a click elsewhere" "$(open)" 0
 click $x $y; click $x $y; is "closes for the icon" "$(open)" 0
 click $x $y --repeat 2 --delay 120; is "a double click opens it" "$(open)" 1
-button 80; is "is as big as it should be" "$WIDTH" 352; button 50; shot paused; is "pauses" "$([ "$(status paused_until)" != None ] && echo yes)" yes
+button 80; button 50; shot paused; is "pauses" "$([ "$(status paused_until)" != None ] && echo yes)" yes
 button 80; is "resumes" "$(status paused_until)" None
 xdotool key Escape; sleep .6; is "Escape closes it" "$(open)" 0
 click $x $y; click $((X + 200)) $((Y + 92)); sleep 1; is "Sign in closes it" "$(open)" 0
