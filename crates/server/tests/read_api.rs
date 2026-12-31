@@ -769,3 +769,30 @@ async fn projects_share_each_second_across_a_users_devices_as_the_days_do() {
     assert_eq!(alone, length, "one device is credited whole");
     app.finish().await;
 }
+
+#[tokio::test]
+async fn public_stats_are_kept_while_the_owner_and_programs_read_live() {
+    let app = TestApp::new().await;
+    let ada = user(&app, "ada").await;
+    let dev = device(&app, ada, "laptop").await;
+    app.exec("INSERT INTO projects (user_id, id, first_seen, last_seen) VALUES (1, 'open', 0, 0), (1, 'later', 0, 0)").await;
+    span(&app, ada, dev, 0.0, 600.0, Some("open"), "editing").await;
+    span(&app, ada, dev, 1000.0, 300.0, Some("later"), "editing").await;
+    let own = accounts::new_editor_key(&app.st, ada).await.unwrap();
+    let program = program_key(&app, "stardance").await;
+    let url = format!("/api/v1/users/ada/stats?{WINDOW}&total_seconds=true");
+    assert_eq!(total(&get(&app, &url, None).await), 900);
+
+    span(&app, ada, dev, 2000.0, 100.0, Some("open"), "editing").await;
+    assert_eq!(total(&get(&app, &url, None).await), 900, "the kept answer");
+    assert_eq!(total(&get(&app, &url, Some("not-a-key")).await), 900);
+    assert_eq!(total(&get(&app, &format!("{url}&filter_by_project=open"), None).await), 700, "another question is worked out");
+    assert_eq!(total(&get(&app, &url, Some(&own)).await), 1000);
+    assert_eq!(total(&get(&app, &url, Some(&program)).await), 1000);
+
+    app.exec("UPDATE projects SET hidden = TRUE WHERE id = 'later'").await;
+    assert_eq!(total(&get(&app, &url, None).await), 700, "hiding a project shows at once");
+    app.exec("UPDATE users SET is_public = FALSE WHERE id = 1").await;
+    assert_eq!(get(&app, &url, None).await.status, StatusCode::FORBIDDEN, "so does going private");
+    app.finish().await;
+}
