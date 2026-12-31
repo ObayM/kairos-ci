@@ -95,4 +95,12 @@ press 425 34; shot tab-before; "$bin/kairos-app" frames; is "a second start asks
 "$bin/kairosd" 2>> shots/kairosd-frames.log & d=$!; sleep 3
 "$bin/kairos-app" panel 500 0 40 24 & app=$!; sleep 4; swift "$RUNNER_TEMP/click.swift" 440 60; sleep 3; shot panel-before
 kill $d; sleep 9; shot panel-again; sleep 18; shot panel-gone; is "the panel stays" "$(pgrep -x kairos-app)" "$app"
+kill $app; sleep 1
+
+# launchd's kairosd has no permission of its own, unlike one started from here
+launchctl setenv KAIROS_DIR "$KAIROS_DIR"; launchctl submit -l kairos-frames-denied -o /dev/null -e "$PWD/shots/kairosd-denied.log" -- "$bin/kairosd"; sleep 5
+"$bin/kairos-app" frames & app=$!; sleep 6; shot frames-denied
+IFS=', ' read -r wx wy ww wh <<< "$(says 'tell process "kairos-app" to get {position, size} of window 1')"; top=$((wy + 28))
+press -82 158 6; shot frames-allow; press -82 158 6; shot frames-allow-again
+launchctl remove kairos-frames-denied; launchctl unsetenv KAIROS_DIR
 kill $app; exit $failed

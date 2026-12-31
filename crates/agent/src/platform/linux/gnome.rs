@@ -17,7 +17,7 @@ use super::backend::{running, Lifeline, Reporter, Running};
 use super::dbus::{self, Notice, SignalSpec, Watch};
 use super::session::SessionEnv;
 use crate::frames::{shrink, Image, Spot};
-use crate::platform::Foreground;
+use crate::platform::{CaptureAccess, CaptureBlocked, Foreground};
 
 pub const NAME: &str = "gnome-shell";
 
@@ -34,6 +34,7 @@ const GATE_FILE: &str = "frames-capture";
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static NEEDS_RELOGIN: AtomicBool = AtomicBool::new(false);
+static TOO_OLD: AtomicBool = AtomicBool::new(false);
 static FRAMES_ON: AtomicBool = AtomicBool::new(false);
 static GATE_TOKEN: OnceLock<String> = OnceLock::new();
 static RUNTIME_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
@@ -116,6 +117,7 @@ impl Drop for ActiveGuard {
     fn drop(&mut self) {
         ACTIVE.store(false, Ordering::SeqCst);
         NEEDS_RELOGIN.store(false, Ordering::Relaxed);
+        TOO_OLD.store(false, Ordering::Relaxed);
         sync_gate(None);
         *RUNTIME_DIR.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
@@ -125,6 +127,15 @@ impl Drop for ActiveGuard {
 /// will load the refreshed files on disk.
 pub fn needs_relogin() -> bool {
     NEEDS_RELOGIN.load(Ordering::Relaxed)
+}
+
+/// Whether GNOME can hand over pictures. That its version is too old shows at the first try. Allowed on other desktops.
+pub fn capture_access() -> CaptureAccess {
+    match (needs_relogin(), TOO_OLD.load(Ordering::Relaxed)) {
+        (true, _) => CaptureAccess::Relogin,
+        (_, true) => CaptureAccess::Unsupported,
+        _ => CaptureAccess::Allowed,
+    }
 }
 
 /// Writes the private runtime gate file only while the GNOME backend is active and Frames is on, and removes it when
@@ -221,11 +232,12 @@ pub fn capture(env: &SessionEnv, window: u64, pid: u32) -> Result<Option<Image>>
         }
         Err(e) if is_unknown_method(&e) => {
             NEEDS_RELOGIN.store(true, Ordering::Relaxed);
-            bail!("the running GNOME extension is from an older Kairos; log out and back in once");
+            return Err(CaptureBlocked(CaptureAccess::Relogin).into());
         }
         Err(e) if is_unsupported(&e) => {
             NEEDS_RELOGIN.store(false, Ordering::Relaxed);
-            bail!("frames aren't supported on this GNOME version");
+            TOO_OLD.store(true, Ordering::Relaxed);
+            return Err(CaptureBlocked(CaptureAccess::Unsupported).into());
         }
         Err(e) => return Err(anyhow!(e)).context("GNOME extension capture failed"),
     };
@@ -263,6 +275,7 @@ pub fn pointer(env: &SessionEnv, window: u64, pid: u32) -> Option<Spot> {
         }
         Err(e) if is_unsupported(&e) => {
             NEEDS_RELOGIN.store(false, Ordering::Relaxed);
+            TOO_OLD.store(true, Ordering::Relaxed);
             None
         }
         Err(_) => {
